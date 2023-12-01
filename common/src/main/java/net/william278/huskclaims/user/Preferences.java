@@ -21,7 +21,10 @@ package net.william278.huskclaims.user;
 
 import com.google.gson.annotations.Expose;
 import com.google.gson.annotations.SerializedName;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * Represents user preferences
@@ -29,7 +32,6 @@ import lombok.*;
  * @since 1.0
  */
 @Getter
-@Builder
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @NoArgsConstructor(access = lombok.AccessLevel.PRIVATE)
 public class Preferences {
