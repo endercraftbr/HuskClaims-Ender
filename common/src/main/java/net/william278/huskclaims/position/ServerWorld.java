@@ -26,6 +26,7 @@ import org.jetbrains.annotations.NotNull;
  *
  * @param server The ID of the server the world is on
  * @param world  The world
+ * @since 1.0
  */
 public record ServerWorld(@NotNull String server, @NotNull World world) {
 
@@ -44,4 +45,5 @@ public record ServerWorld(@NotNull String server, @NotNull World world) {
     public String toString() {
         return server + "/" + world.getName();
     }
+
 }
