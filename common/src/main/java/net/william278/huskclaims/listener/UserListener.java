@@ -20,6 +20,7 @@
 package net.william278.huskclaims.listener;
 
 import net.william278.huskclaims.HuskClaims;
+import net.william278.huskclaims.config.Settings;
 import net.william278.huskclaims.user.OnlineUser;
 import org.jetbrains.annotations.NotNull;
 
@@ -31,6 +32,13 @@ public interface UserListener {
 
     default void onUserQuit(@NotNull OnlineUser user) {
 
+    }
+
+    default void onUserSwitchHeldItem(@NotNull OnlineUser user, @NotNull String nowHolding) {
+        final Settings.ClaimSettings claimSettings = getPlugin().getSettings().getClaims();
+        if (!claimSettings.getClaimTool().equals(nowHolding) && !claimSettings.getInspectionTool().equals(nowHolding)) {
+            getPlugin().getHighlighter().stopHighlighting(user);
+        }
     }
 
     @NotNull
