@@ -20,8 +20,7 @@
 package net.william278.huskclaims.command;
 
 import net.william278.huskclaims.HuskClaims;
-import net.william278.huskclaims.claim.Claim;
-import net.william278.huskclaims.position.ServerWorld;
+import net.william278.huskclaims.claim.ServerWorldClaim;
 import net.william278.huskclaims.user.User;
 import org.jetbrains.annotations.NotNull;
 
@@ -48,13 +47,5 @@ public interface GlobalClaimsProvider {
 
     @NotNull
     HuskClaims getPlugin();
-
-    record ServerWorldClaim(@NotNull ServerWorld serverWorld, @NotNull Claim claim) {
-
-        public long getSurfaceArea() {
-            return claim.getRegion().getSurfaceArea();
-        }
-
-    }
 
 }
