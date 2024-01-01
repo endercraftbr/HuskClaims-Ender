@@ -25,7 +25,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import net.william278.huskclaims.HuskClaims;
-import net.william278.huskclaims.claim.Trustable;
+import net.william278.huskclaims.trust.Trustable;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.UUID;
