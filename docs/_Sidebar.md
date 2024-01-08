@@ -1,0 +1,24 @@
+## Get Started
+* 📚 [[Setup]]
+* ➡️ [[Importers]]
+* 📄 [[Config]]
+* 📝 [[Translations]]
+* 🔌 [[Hooks]]
+
+## Documentation
+* 🖥️ [[Commands]]
+* ⛔ [[Permissions]]
+* 🥄 [[Claims]]
+* ❤️ [[Trust]]
+* 🎛️ [[Operation Groups]]
+
+## Developers
+* 📦 [[API]]
+* ⚙️ [[Claims API]]
+* 🧡 [[Trust API]]
+* 💡 [[Highlighter API]]
+* ❗ [[API Events]]
+
+## Links
+* 💻 [GitHub](https://github.com/WiIIiam278/HuskClaims)
+* 💬 [Discord Support](https://discord.gg/tVYhJfyDWG)
