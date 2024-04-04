@@ -34,8 +34,8 @@ public class BukkitEnterClaimEvent extends BukkitPlayerEvent implements EnterCla
 
     private final Claim claim;
     private final ClaimWorld claimWorld;
-    private final Position enteredFrom;
-    private final Position enteredTo;
+    private final Position from;
+    private final Position to;
     @Setter
     private boolean cancelled;
 
@@ -45,8 +45,8 @@ public class BukkitEnterClaimEvent extends BukkitPlayerEvent implements EnterCla
         super(user, plugin);
         this.claim = claim;
         this.claimWorld = claimWorld;
-        this.enteredFrom = enteredFrom;
-        this.enteredTo = enteredTo;
+        this.from = enteredFrom;
+        this.to = enteredTo;
     }
 
 }
