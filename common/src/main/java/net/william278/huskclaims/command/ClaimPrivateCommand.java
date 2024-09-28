@@ -48,7 +48,7 @@ public class ClaimPrivateCommand extends InClaimCommand {
             plugin.getOnlineUsers().stream()
                     .filter(u -> plugin.getClaimAt(u.getPosition()).map(c -> c.equals(claim)).orElse(false))
                     .filter(u -> world.cannotNavigatePrivateClaim(u, claim, plugin))
-                    .forEach(plugin::teleportOutOfClaim);
+                    .forEach(u -> plugin.teleportOutOfClaim(u, true));
             return;
         }
         plugin.getLocales().getLocale("claim_private_disabled")
