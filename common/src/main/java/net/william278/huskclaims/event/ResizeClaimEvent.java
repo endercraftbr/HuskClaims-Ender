@@ -32,5 +32,4 @@ public interface ResizeClaimEvent extends OnlineUserEvent, ClaimEvent, Cancellab
     @NotNull
     Region getNewRegion();
 
-
 }
