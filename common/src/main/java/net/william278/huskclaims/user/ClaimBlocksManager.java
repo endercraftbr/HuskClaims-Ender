@@ -97,10 +97,7 @@ public interface ClaimBlocksManager {
         long currentTotal = originalBlocks + spent;
         long newTotal = consumer.apply(currentTotal);
         long finalTotal = Math.min(newTotal, maxClaimBlocks);
-        final long newBlocks = finalTotal - spent;
-        if (newBlocks < 0) {
-            throw new IllegalArgumentException("Claim blocks cannot be negative (%s)".formatted(newBlocks));
-        }
+        final long newBlocks = Math.max(0, finalTotal - spent);
 
         // Fire the event, update the blocks, trigger callback
         getPlugin().fireClaimBlocksChangeEvent(

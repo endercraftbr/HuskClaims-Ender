@@ -97,7 +97,17 @@ public interface InspectionToolHandler {
         final List<Claim> claims = Lists.newArrayList(claim);
         claims.addAll(claim.getChildren());
         getPlugin().getHighlighter(user).startHighlighting(user, user.getWorld(), claims);
-        getPlugin().getLocales().getLocale("land_claimed_by", claim.getOwnerName(world, getPlugin()))
+        final Region region = claim.getRegion();
+        final int width = 1 + Math.abs(region.getNearCorner().getBlockX() - region.getFarCorner().getBlockX());
+        final int length = 1 + Math.abs(region.getNearCorner().getBlockZ() - region.getFarCorner().getBlockZ());
+        final int area = region.getSurfaceArea();
+        getPlugin().getLocales().getLocale(
+                        "land_claimed_by",
+                        claim.getOwnerName(world, getPlugin()),
+                        Integer.toString(width),
+                        Integer.toString(length),
+                        Integer.toString(area)
+                )
                 .ifPresent(user::sendMessage);
 
         // Send "last seen..." message if the user has permission

@@ -46,8 +46,7 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
         this.setOperatorCommand(true);
         this.addAdditionalPermissions(Map.of(
                 "other", true,
-                "world", true
-        ));
+                "world", true));
     }
 
     @Override
@@ -94,7 +93,7 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
     }
 
     private void handleSetClaimFlag(@NotNull OnlineUser onlineUser, @Nullable Claim claim,
-                                    @NotNull ClaimWorld world, @NotNull String[] args) {
+            @NotNull ClaimWorld world, @NotNull String[] args) {
         final Optional<OperationType> operationType = parseOperationTypeArg(args, 0);
         if (operationType.isEmpty()) {
             plugin.getLocales().getLocale("error_invalid_syntax", getUsage())
@@ -106,7 +105,7 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
         final OperationType type = operationType.get();
         if (!canManageFlag(onlineUser, type)) {
             plugin.getLocales().getLocale("error_no_permission_flag", type.asMinimalString())
-                .ifPresent(onlineUser::sendMessage);
+                    .ifPresent(onlineUser::sendMessage);
             return;
         }
         final boolean value = parseBooleanArg(args, 1).orElse(claim == null
@@ -125,23 +124,23 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
         // Send flag list on correct page to indicated the update
         final double changedIndex = plugin.getOperationListener()
                 .getRegisteredOperationTypes().stream()
-                    .filter(op -> canManageFlag(onlineUser, op)).toList().indexOf(type);
+                .filter(op -> canManageFlag(onlineUser, op)).toList().indexOf(type);
         final int changedPage = (int) Math.ceil(changedIndex / CLAIM_FLAGS_PER_PAGE);
         this.sendClaimFlagsList(onlineUser, claim, world, changedPage);
     }
 
     private void sendClaimFlagsList(@NotNull OnlineUser onlineUser, @Nullable Claim claim,
-                                    @NotNull ClaimWorld world, int page) {
+            @NotNull ClaimWorld world, int page) {
         List<String> flags = plugin.getOperationListener().getRegisteredOperationTypes().stream()
-            .filter(op -> canManageFlag(onlineUser, op))
-            .map(op -> plugin.getLocales().getRawLocale("claim_flag_%s"
-                    .formatted((claim == null ? world.getWildernessFlags() : claim.getDefaultFlags())
-                        .contains(op) ? "enabled" : "disabled"),
-                op.asMinimalString()
-            ).orElse(op.asMinimalString())).toList();
+                .filter(op -> canManageFlag(onlineUser, op))
+                .map(op -> plugin.getLocales().getRawLocale("claim_flag_%s"
+                        .formatted((claim == null ? world.getWildernessFlags() : claim.getDefaultFlags())
+                                .contains(op) ? "enabled" : "disabled"),
+                        op.asMinimalString()).orElse(op.asMinimalString()))
+                .toList();
         if (flags.isEmpty()) {
             plugin.getLocales().getLocale("error_no_flags")
-                .ifPresent(onlineUser::sendMessage);
+                    .ifPresent(onlineUser::sendMessage);
             return;
         }
 
@@ -160,9 +159,8 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
                         plugin.getLocales().getBaseList(CLAIM_FLAGS_PER_PAGE)
                                 .setCommand("/%s list".formatted(getName()))
                                 .setHeaderFormat(header).setItemSeparator("\n")
-                                .build()
-                ).getNearestValidPage(page)
-        );
+                                .build())
+                        .getNearestValidPage(page));
     }
 
     // Check that the user has permission to modify flags in this claim
@@ -174,6 +172,9 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
     }
 
     private boolean canManageFlag(@NotNull CommandUser user, @NotNull OperationType type) {
+        if (plugin.getSettings().getClaims().isForceDisablePvp() && type == OperationType.PLAYER_DAMAGE_PLAYER) {
+            return false;
+        }
         return user.hasPermission(String.join(".", FLAG_PERMISSION, type.asMinimalString()), true);
     }
 

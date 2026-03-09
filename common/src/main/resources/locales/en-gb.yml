@@ -97,6 +97,7 @@ locales:
   no_deletion_permission: '[You do not have permission to delete this claim.](#ff7e5e)'
   no_child_deletion_permission: '[You do not have permission to delete this child claim.](#ff7e5e)'
   no_operation_permission: '[That land is protected by %1%''s claim.](#ff7e5e)'
+  no_pvp_in_claim: '[PvP is strictly disabled in this claim.](#ff7e5e)'
   no_transfer_permission: '[You do not have permission to transfer this claim.](#ff7e5e)'
   no_wilderness_permission: '[You are not allowed do that in the wilderness.](#ff7e5e)'
   enabled_operation_group: '[Successfully enabled %1% in this claim.](#00fb9a)'

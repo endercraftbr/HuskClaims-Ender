@@ -45,7 +45,7 @@ import java.util.Optional;
 
 @Getter
 public class BukkitListener extends BukkitOperationListener implements BukkitPetListener, BukkitDropsListener,
-        ClaimsListener, UserListener, SignListener {
+        BukkitHangingListener, ClaimsListener, UserListener, SignListener {
 
     protected final BukkitHuskClaims plugin;
 
@@ -77,8 +77,7 @@ public class BukkitListener extends BukkitOperationListener implements BukkitPet
         this.onUserSwitchHeldItem(
                 plugin.getOnlineUser(e.getPlayer()),
                 (mainHand != null ? mainHand.getType() : Material.AIR).getKey().toString(),
-                offHand.getType().getKey().toString()
-        );
+                offHand.getType().getKey().toString());
     }
 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
@@ -88,8 +87,7 @@ public class BukkitListener extends BukkitOperationListener implements BukkitPet
         this.onUserSwitchHeldItem(
                 plugin.getOnlineUser(e.getPlayer()),
                 (mainHand != null ? mainHand.getType() : Material.AIR).getKey().toString(),
-                (offHand != null ? offHand.getType() : Material.AIR).getKey().toString()
-        );
+                (offHand != null ? offHand.getType() : Material.AIR).getKey().toString());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -97,8 +95,7 @@ public class BukkitListener extends BukkitOperationListener implements BukkitPet
         if (e.getTo() != null && getPlugin().cancelMovement(
                 plugin.getOnlineUser(e.getPlayer()),
                 BukkitHuskClaims.Adapter.adapt(e.getFrom()),
-                BukkitHuskClaims.Adapter.adapt(e.getTo())
-        )) {
+                BukkitHuskClaims.Adapter.adapt(e.getTo()))) {
             e.setCancelled(true);
         }
     }
@@ -109,8 +106,7 @@ public class BukkitListener extends BukkitOperationListener implements BukkitPet
             final World world = BukkitHuskClaims.Adapter.adapt(e.getWorld());
             plugin.loadClaimWorld(world);
             plugin.getClaimWorld(world).ifPresent(loaded -> plugin.getMapHooks().forEach(
-                    hook -> hook.markClaims(loaded.getClaims(), loaded))
-            );
+                    hook -> hook.markClaims(loaded.getClaims(), loaded)));
         });
     }
 

@@ -75,8 +75,8 @@ public final class Settings {
         @Comment("Specify credentials here if you are using MYSQL, MARIADB or MONGODB")
         private DatabaseCredentials credentials = new DatabaseCredentials();
 
-        @Comment({"MYSQL / MARIADB database Hikari connection pool properties",
-                "Don't modify this unless you know what you're doing!"})
+        @Comment({ "MYSQL / MARIADB database Hikari connection pool properties",
+                "Don't modify this unless you know what you're doing!" })
         private PoolOptions poolOptions = new PoolOptions();
 
         @Comment("Names of tables to use on your database. Don't modify this unless you know what you're doing!")
@@ -84,8 +84,7 @@ public final class Settings {
                 Database.Table.META_DATA, Database.Table.META_DATA.getDefaultName(),
                 Database.Table.USER_DATA, Database.Table.USER_DATA.getDefaultName(),
                 Database.Table.USER_GROUP_DATA, Database.Table.USER_GROUP_DATA.getDefaultName(),
-                Database.Table.CLAIM_DATA, Database.Table.CLAIM_DATA.getDefaultName()
-        ));
+                Database.Table.CLAIM_DATA, Database.Table.CLAIM_DATA.getDefaultName()));
 
         @Getter
         @Configuration
@@ -129,8 +128,8 @@ public final class Settings {
         @Comment("Whether to enable cross-server mode")
         private boolean enabled = false;
 
-        @Comment({"The cluster ID, for if you're networking multiple separate groups of HuskClaims-enabled servers.",
-                "Do not change unless you know what you're doing"})
+        @Comment({ "The cluster ID, for if you're networking multiple separate groups of HuskClaims-enabled servers.",
+                "Do not change unless you know what you're doing" })
         private String clusterId = "main";
 
         @Comment("Type of network message broker to ues for data synchronization (PLUGIN_MESSAGE or REDIS)")
@@ -149,8 +148,8 @@ public final class Settings {
             private String password = "";
             private boolean useSsl = false;
 
-            @Comment({"Settings for if you're using Redis Sentinels.",
-                    "If you're not sure what this is, please ignore this section."})
+            @Comment({ "Settings for if you're using Redis Sentinels.",
+                    "If you're not sure what this is, please ignore this section." })
             private SentinelSettings sentinel = new SentinelSettings();
 
             @Getter
@@ -165,7 +164,6 @@ public final class Settings {
         }
     }
 
-
     @Comment("Claim flags & world settings")
     private ClaimSettings claims = new ClaimSettings();
 
@@ -179,8 +177,10 @@ public final class Settings {
                 OperationType.EXPLOSION_DAMAGE_ENTITY,
                 OperationType.PLAYER_DAMAGE_PLAYER,
                 OperationType.MONSTER_SPAWN,
-                OperationType.PASSIVE_MOB_SPAWN
-        );
+                OperationType.PASSIVE_MOB_SPAWN);
+
+        @Comment("Global setting to forcefully disable PvP in all claims")
+        private boolean forceDisablePvp = true;
 
         @Comment("Default operation type flags for new admin claims")
         private List<OperationType> adminFlags = List.of(
@@ -188,16 +188,15 @@ public final class Settings {
                 OperationType.EXPLOSION_DAMAGE_ENTITY,
                 OperationType.PLAYER_DAMAGE_PLAYER,
                 OperationType.MONSTER_SPAWN,
-                OperationType.PASSIVE_MOB_SPAWN
-        );
+                OperationType.PASSIVE_MOB_SPAWN);
 
         @Comment("List of enabled claim types. Must include at least the regular \"CLAIMS\" mode")
         private List<ClaimingMode> enabledClaimingModes = List.of(
                 ClaimingMode.values() // Allow all claiming modes
         );
 
-        @Comment({"Default operation type flags for the wilderness (outside claims)",
-                "To modify existing worlds, use /claimflags set <flag> <true/false> while standing outside a claim."})
+        @Comment({ "Default operation type flags for the wilderness (outside claims)",
+                "To modify existing worlds, use /claimflags set <flag> <true/false> while standing outside a claim." })
         private List<OperationType> wildernessRules = Lists.newArrayList(
                 OperationType.getRegistered() // Allow all operation types
         );
@@ -208,19 +207,24 @@ public final class Settings {
         @Comment("The number of claim blocks a user gets when they first join the server")
         private long startingClaimBlocks = 100;
 
-        @Comment({"The number of claim blocks a user gets hourly.",
-                "Override with the \"huskclaims.hourly_blocks.(amount)\" permission"})
+        @Comment({ "The number of claim blocks a user gets hourly.",
+                "Override with the \"huskclaims.hourly_blocks.(amount)\" permission" })
         private long hourlyClaimBlocks = 100;
 
-        @Comment({"The maximum number of claim blocks a user can have.",
-                "Override with the \"huskclaims.max_claim_blocks.(amount)\" permission"})
+        @Comment({ "The maximum number of claim blocks a user can have.",
+                "Override with the \"huskclaims.max_claim_blocks.(amount)\" permission" })
         private long maximumClaimBlocks = 9999999;
 
-        @Comment({"The maximum amount of land, in claim blocks, that can be affected at once by /claim, /extendclaim, /reduceclaim",
-                "or the claim tool. Increasing this can affect performance when users claim lots of land at once. "})
+        @Comment({ "The maximum number of hourly claim blocks a user can accumulate.",
+                "Override with the \"huskclaims.max_hourly_claim_blocks.(amount)\" permission" })
+        private long maximumHourlyClaimBlocks = 10000;
+
+        @Comment({
+                "The maximum amount of land, in claim blocks, that can be affected at once by /claim, /extendclaim, /reduceclaim",
+                "or the claim tool. Increasing this can affect performance when users claim lots of land at once. " })
         private long maximumClaimActionSize = 45000;
 
-        @Comment({"The maximum radius, in blocks, that a user can claim at once using /claim <radius>"})
+        @Comment({ "The maximum radius, in blocks, that a user can claim at once using /claim <radius>" })
         private long maximumClaimRadius = 100;
 
         @Comment("Claim inspection tool (right click with this to inspect claims)")
@@ -297,12 +301,13 @@ public final class Settings {
         @NoArgsConstructor(access = AccessLevel.PRIVATE)
         public static class BanSettings {
 
-            @Comment({"Whether to let users ban others from their claims (prevent them from entering) using /claimban",
-                    "Also requires the MANAGE_BANS privilege (by default, restricted to those with 'manage' trust)"})
+            @Comment({ "Whether to let users ban others from their claims (prevent them from entering) using /claimban",
+                    "Also requires the MANAGE_BANS privilege (by default, restricted to those with 'manage' trust)" })
             private boolean enabled = false;
 
-            @Comment({"Whether to let users set their claim claims to private (prevent others from entering) using /claimprivate",
-                    "Also requires the MANAGE_BANS privilege (by default, restricted to those with 'manage' trust)"})
+            @Comment({
+                    "Whether to let users set their claim claims to private (prevent others from entering) using /claimprivate",
+                    "Also requires the MANAGE_BANS privilege (by default, restricted to those with 'manage' trust)" })
             private boolean privateClaims = false;
 
         }
@@ -314,15 +319,13 @@ public final class Settings {
         @NotNull
         public InspectorCallbackProvider.InspectionTool getInspectionToolData() {
             return new InspectorCallbackProvider.InspectionTool(
-                    inspectionTool, inspectionToolModelData.isRequired(), inspectionToolModelData.getModelData()
-            );
+                    inspectionTool, inspectionToolModelData.isRequired(), inspectionToolModelData.getModelData());
         }
 
         @NotNull
         public InspectorCallbackProvider.InspectionTool getClaimToolData() {
             return new InspectorCallbackProvider.InspectionTool(
-                    claimTool, claimToolModelData.isRequired(), claimToolModelData.getModelData()
-            );
+                    claimTool, claimToolModelData.isRequired(), claimToolModelData.getModelData());
         }
 
     }
@@ -334,11 +337,9 @@ public final class Settings {
                     .description("Toggle whether explosions can damage terrain in claims")
                     .allowedOperations(Set.of(
                             OperationType.EXPLOSION_DAMAGE_TERRAIN,
-                            OperationType.MONSTER_DAMAGE_TERRAIN
-                    ))
+                            OperationType.MONSTER_DAMAGE_TERRAIN))
                     .toggleCommandAliases(List.of("claimexplosions"))
-                    .build()
-    );
+                    .build());
 
     @Getter
     @Builder
@@ -419,12 +420,11 @@ public final class Settings {
                 Highlightable.Type.CHILD_EDGE, "minecraft:white_wool",
                 Highlightable.Type.OVERLAP_CORNER, "minecraft:red_nether_bricks",
                 Highlightable.Type.OVERLAP_EDGE, "minecraft:netherrack",
-                Highlightable.Type.SELECTION, "minecraft:diamond_block"
-        ));
+                Highlightable.Type.SELECTION, "minecraft:diamond_block"));
 
         @NotNull
         public BlockProvider.MaterialBlock getBlock(@NotNull Highlightable.Type type,
-                                                    @NotNull HuskClaims plugin) {
+                @NotNull HuskClaims plugin) {
             return Optional.ofNullable(blockTypes.get(type))
                     .map(plugin::getBlockFor)
                     .orElse(plugin.getBlockFor("minecraft:yellow_concrete"));
@@ -440,8 +440,7 @@ public final class Settings {
                 Highlightable.Type.CHILD_EDGE, GlowColor.SILVER,
                 Highlightable.Type.OVERLAP_CORNER, GlowColor.RED,
                 Highlightable.Type.OVERLAP_EDGE, GlowColor.RED,
-                Highlightable.Type.SELECTION, GlowColor.AQUA
-        ));
+                Highlightable.Type.SELECTION, GlowColor.AQUA));
 
         @NotNull
         public Settings.HighlighterSettings.GlowColor getGlowColor(@NotNull Highlightable.Type type) {
@@ -600,7 +599,6 @@ public final class Settings {
             private boolean enabled = true;
         }
 
-
         private EconomyHookSettings economy = new EconomyHookSettings();
 
         @Getter
@@ -645,7 +643,6 @@ public final class Settings {
             private boolean enabled = true;
         }
 
-
         private MapHookSettings map = new MapHookSettings();
 
         @Getter
@@ -659,8 +656,7 @@ public final class Settings {
             private Map<ClaimingMode, String> colors = new TreeMap<>(Map.of(
                     ClaimingMode.CLAIMS, NamedTextColor.YELLOW.asHexString(),
                     ClaimingMode.ADMIN_CLAIMS, NamedTextColor.DARK_RED.asHexString(),
-                    ClaimingMode.CHILD_CLAIMS, NamedTextColor.WHITE.asHexString()
-            ));
+                    ClaimingMode.CHILD_CLAIMS, NamedTextColor.WHITE.asHexString()));
 
             @Comment("The name of the marker set key")
             private String markerSetName = "Claims";

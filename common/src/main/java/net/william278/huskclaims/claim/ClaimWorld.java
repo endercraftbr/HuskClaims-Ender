@@ -103,7 +103,7 @@ public class ClaimWorld {
     @NotNull
     @ApiStatus.Internal
     public static ClaimWorld convert(@NotNull Set<Claim> claims,
-                                     @NotNull Map<UUID, String> userCache, @NotNull Set<OperationType> wildernessFlags) {
+            @NotNull Map<UUID, String> userCache, @NotNull Set<OperationType> wildernessFlags) {
         final ClaimWorld world = new ClaimWorld();
         world.userCache = new ConcurrentHashMap<>(userCache);
         world.wildernessFlags = Sets.newCopyOnWriteArraySet(wildernessFlags);
@@ -177,7 +177,8 @@ public class ClaimWorld {
     /**
      * Resize a claim in the ClaimWorld, caching the new chunks.
      * <p>
-     * It is important that this method is used to resize claims, instead of simply just setting the new claim region,
+     * It is important that this method is used to resize claims, instead of simply
+     * just setting the new claim region,
      * as this method ensures that the claim's chunks are correctly cached.
      *
      * @param claim     the claim to resize
@@ -204,7 +205,8 @@ public class ClaimWorld {
         newRegion.getChunks().forEach(chunk -> {
             final long asLong = ((long) chunk[0] << 32) | (chunk[1] & 0xffffffffL);
             final Set<Claim> chunkClaims = cachedClaims.computeIfAbsent(asLong,
-                    k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_CHUNK_CACHE_CAPACITY, LOW_LATENCY_LOAD_FACTOR).keySet());
+                    k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_CHUNK_CACHE_CAPACITY,
+                            LOW_LATENCY_LOAD_FACTOR).keySet());
             chunkClaims.add(claim);
         });
     }
@@ -258,8 +260,7 @@ public class ClaimWorld {
                         return true;
                     }
                     return false;
-                }
-        ));
+                }));
     }
 
     /**
@@ -425,7 +426,8 @@ public class ClaimWorld {
      * Return if a claim is contained in this world
      *
      * @param claim The claim to check
-     * @return {@code true} if this world contains the claim; {@code false} otherwise
+     * @return {@code true} if this world contains the claim; {@code false}
+     *         otherwise
      * @since 1.3.4
      */
     public boolean contains(@NotNull Claim claim) {
@@ -481,7 +483,7 @@ public class ClaimWorld {
     // Check if a claim is private and cannot be navigated by a user
     @ApiStatus.Internal
     public boolean cannotNavigatePrivateClaim(@NotNull OnlineUser user, @NotNull Claim claim,
-                                              @NotNull HuskClaims plugin) {
+            @NotNull HuskClaims plugin) {
         if (!plugin.getSettings().getClaims().getBans().isPrivateClaims()) {
             return false;
         }
@@ -519,7 +521,8 @@ public class ClaimWorld {
     // Cache a user claim
     private void cacheOwnedClaim(@NotNull Claim claim) {
         final Set<Claim> ownedClaims = userClaims.computeIfAbsent(claim.getOwner().orElse(ADMIN_CLAIM),
-                k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_USER_CACHE_CAPACITY, LOW_LATENCY_LOAD_FACTOR).keySet());
+                k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_USER_CACHE_CAPACITY,
+                        LOW_LATENCY_LOAD_FACTOR).keySet());
         ownedClaims.add(claim);
     }
 
@@ -536,14 +539,26 @@ public class ClaimWorld {
         claim.getRegion().getChunks().forEach(chunk -> {
             final long asLong = ((long) chunk[0] << 32) | (chunk[1] & 0xffffffffL);
             final Set<Claim> chunkClaims = cachedClaims.computeIfAbsent(asLong,
-                    k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_CHUNK_CACHE_CAPACITY, LOW_LATENCY_LOAD_FACTOR).keySet());
+                    k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_CHUNK_CACHE_CAPACITY,
+                            LOW_LATENCY_LOAD_FACTOR).keySet());
             chunkClaims.add(claim);
         });
     }
 
     // Check if an operation is allowed in a specific claim
     private boolean isOperationAllowedInClaim(@NotNull Operation operation, @NotNull Claim claim,
-                                              @NotNull HuskClaims plugin) {
+            @NotNull HuskClaims plugin) {
+        if (plugin.getSettings().getClaims().isForceDisablePvp()
+                && operation.getType() == OperationType.PLAYER_DAMAGE_PLAYER) {
+
+            if (operation.isVerbose()) {
+                operation.getUser().ifPresent(user -> plugin.getLocales()
+                        .getLocale("no_pvp_in_claim")
+                        .ifPresent(((OnlineUser) user)::sendMessage));
+            }
+            return false;
+        }
+
         if (claim.isOperationAllowed(operation, plugin)) {
             return true;
         }
