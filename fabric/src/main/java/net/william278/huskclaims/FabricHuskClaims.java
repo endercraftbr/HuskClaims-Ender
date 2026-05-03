@@ -296,8 +296,15 @@ public class FabricHuskClaims implements DedicatedServerModInitializer, HuskClai
 
     @Override
     public void registerCommands(@NotNull List<Command> toRegister) {
-        CommandRegistrationCallback.EVENT.register((dispatcher, i1, i2) -> toRegister.stream().peek(commands::add)
-                .forEach((command) -> new FabricCommand(command, this).register(dispatcher)));
+        // Track every command for routing/lookup, populate permission map for all
+        toRegister.forEach(command -> {
+            new FabricCommand(command, this).registerPermissions();
+            this.commands.add(command);
+        });
+        // Only root commands (/huskclaims, /terreno) are wired into Brigadier
+        CommandRegistrationCallback.EVENT.register((dispatcher, i1, i2) ->
+                getRootCommands().forEach((command) ->
+                        new FabricCommand(command, this).registerInDispatcher(dispatcher)));
     }
 
     @Override
