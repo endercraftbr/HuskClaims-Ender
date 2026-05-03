@@ -247,10 +247,13 @@ public class BukkitHuskClaims extends JavaPlugin implements HuskClaims, BukkitTa
 
     @Override
     public void registerCommands(@NotNull List<Command> commands) {
+        // Track every command for routing/lookup, register Bukkit Permission objects for all
         commands.forEach(command -> {
-            new BukkitCommand(command, this).register();
+            new BukkitCommand(command, this).registerPermissions();
             this.commands.add(command);
         });
+        // Only root commands (/huskclaims, /terreno) are exposed on the command map
+        getRootCommands().forEach(command -> new BukkitCommand(command, this).registerInCommandMap());
     }
 
     @Override
