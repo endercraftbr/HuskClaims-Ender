@@ -269,14 +269,21 @@ public class HuskClaimsCommand extends Command implements TabCompletable {
     private PaginatedList getCommandList(@NotNull CommandUser executor) {
         final Locales locales = plugin.getLocales();
         return PaginatedList.of(
-                plugin.getCommands().stream()
-                        .filter(command -> command.hasPermission(executor))
-                        .map(command -> locales.getRawLocale("command_list_row",
-                                Locales.escapeText(String.format("/%s", command.getName())),
-                                Locales.escapeText(command.getUsage()),
-                                Locales.escapeText(locales.truncateText(command.getDescription(), 40)),
-                                Locales.escapeText(command.getDescription())
-                        ).orElse(command.getUsage()))
+                SUB_COMMANDS.keySet().stream()
+                        .sorted()
+                        .filter(sub -> executor.hasPermission(getPermission(sub)))
+                        .map(sub -> {
+                            final String path = String.format("/%s %s", getName(), sub);
+                            final String description = locales.getRawLocale(
+                                    String.format("%s_%s_command_description", getName(), sub)
+                            ).orElse(path);
+                            return locales.getRawLocale("command_list_row",
+                                    Locales.escapeText(path),
+                                    Locales.escapeText(path),
+                                    Locales.escapeText(locales.truncateText(description, 40)),
+                                    Locales.escapeText(description)
+                            ).orElse(path);
+                        })
                         .toList(),
                 locales.getBaseList(ITEMS_PER_LIST_PAGE)
                         .setHeaderFormat(locales.getRawLocale("command_list_header").orElse(""))
