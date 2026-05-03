@@ -59,12 +59,11 @@ public class BukkitCommand extends org.bukkit.command.Command {
         return completable.getSuggestions(user, args);
     }
 
-    public void register() {
-        // Register with bukkit
-        plugin.getMorePaperLib().commandRegistration().getServerCommandMap()
-                .register("huskclaims", this);
-
-        // Register permissions
+    /**
+     * Register only the permission nodes for this command (parent + children + wildcard).
+     * Safe to call for routed commands that should not be exposed on the command map.
+     */
+    public void registerPermissions() {
         BukkitCommand.addPermission(
                 plugin,
                 command.getPermission(),
@@ -90,6 +89,16 @@ public class BukkitCommand extends org.bukkit.command.Command {
                     childNodes.toArray(new Permission[0])
             );
         }
+    }
+
+    /**
+     * Register this as a root command on the Bukkit command map under the
+     * "huskclaims" fallback prefix. Only call for the root commands exposed
+     * via {@link CommandProvider#getRootCommands()}.
+     */
+    public void registerInCommandMap() {
+        plugin.getMorePaperLib().commandRegistration().getServerCommandMap()
+                .register("huskclaims", this);
     }
 
     @Nullable
