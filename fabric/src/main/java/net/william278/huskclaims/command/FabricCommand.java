@@ -48,20 +48,12 @@ public class FabricCommand {
         this.plugin = plugin;
     }
 
-    public void register(@NotNull CommandDispatcher<ServerCommandSource> dispatcher) {
-        // Register brigadier command
-        final Predicate<ServerCommandSource> predicate = Permissions
-                .require(command.getPermission(), command.isOperatorCommand() ? 3 : 0);
-        final LiteralArgumentBuilder<ServerCommandSource> builder = literal(command.getName())
-                .requires(predicate).executes(getBrigadierExecutor());
+    /**
+     * Populate the plugin permission map (and additional permission overrides) for this command.
+     * Safe to call for routed commands that should not appear as Brigadier literals.
+     */
+    public void registerPermissions() {
         plugin.getPermissions().put(command.getPermission(), command.isOperatorCommand());
-        if (!command.getRawUsage().isBlank()) {
-            builder.then(argument(command.getRawUsage().replaceAll("[<>\\[\\]]", ""), greedyString())
-                    .executes(getBrigadierExecutor())
-                    .suggests(getBrigadierSuggester()));
-        }
-
-        // Register additional permissions
         final Map<String, Boolean> permissions = command.getAdditionalPermissions();
         permissions.forEach((permission, isOp) -> plugin.getPermissions().put(permission, isOp));
         PermissionCheckEvent.EVENT.register((player, node) -> {
@@ -71,8 +63,23 @@ public class FabricCommand {
             }
             return TriState.DEFAULT;
         });
+    }
 
-        // Register aliases
+    /**
+     * Register this command as a Brigadier literal (plus aliases and the {@code huskclaims:name}
+     * variant). Only call for the root commands exposed via
+     * {@link net.william278.huskclaims.command.CommandProvider#getRootCommands()}.
+     */
+    public void registerInDispatcher(@NotNull CommandDispatcher<ServerCommandSource> dispatcher) {
+        final Predicate<ServerCommandSource> predicate = Permissions
+                .require(command.getPermission(), command.isOperatorCommand() ? 3 : 0);
+        final LiteralArgumentBuilder<ServerCommandSource> builder = literal(command.getName())
+                .requires(predicate).executes(getBrigadierExecutor());
+        if (!command.getRawUsage().isBlank()) {
+            builder.then(argument(command.getRawUsage().replaceAll("[<>\\[\\]]", ""), greedyString())
+                    .executes(getBrigadierExecutor())
+                    .suggests(getBrigadierSuggester()));
+        }
         final LiteralCommandNode<ServerCommandSource> node = dispatcher.register(builder);
         dispatcher.register(literal("huskclaims:" + command.getName())
                 .requires(predicate).executes(getBrigadierExecutor()).redirect(node));
