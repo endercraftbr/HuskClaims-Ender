@@ -83,6 +83,22 @@ public interface CommandProvider {
     void registerCommands(@NotNull List<Command> commands);
 
     /**
+     * Get the commands that should be registered as root commands on the platform
+     * command map / Brigadier dispatcher. All other commands remain available via
+     * {@link #getCommands()} for routing (notably {@link TerrenoCommand}'s dispatch
+     * lookup) but must NOT be exposed as standalone root commands.
+     *
+     * @return the list of root commands
+     * @since 1.0
+     */
+    @NotNull
+    default List<Command> getRootCommands() {
+        return getCommands().stream()
+                .filter(c -> c instanceof HuskClaimsCommand || c instanceof TerrenoCommand)
+                .toList();
+    }
+
+    /**
      * Registers all plugin commands: built-in commands, trust level commands, then operation group commands
      *
      * @since 1.0
@@ -92,6 +108,7 @@ public interface CommandProvider {
 
         // Register built-in commands
         commands.add(new HuskClaimsCommand(getPlugin()));
+        commands.add(new TerrenoCommand(getPlugin()));
         commands.add(new ClaimFlagsCommand(getPlugin()));
         commands.add(new TrustListCommand(getPlugin()));
         commands.add(new UnTrustCommand(getPlugin()));
