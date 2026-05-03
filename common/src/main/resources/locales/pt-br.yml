@@ -239,3 +239,6 @@ locales:
   transferpet_command_description: 'Transfere a posse de um animal domesticado.'
   claimban_command_description: 'Bane um jogador de um terreno.'
   trapped_command_description: 'Te teleporta pra fora de um terreno que você está preso.'
+  terreno_command_description: 'Gerencie seus terrenos protegidos.'
+  terreno_help_header: '[Comandos de Terreno](#00fb9a bold) [(/terreno)](gray)\n[Lista de todas as acoes disponiveis](gray)'
+  terreno_admin_help_header: '[Comandos Admin de Terreno](#00fb9a bold) [(/terreno admin)](gray)\n[Lista de acoes administrativas](gray)'

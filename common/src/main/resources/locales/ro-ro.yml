@@ -238,3 +238,7 @@ locales:
   transferpet_command_description: 'Transfer ownership of a tamed animal.'
   claimban_command_description: 'Ban a player from a claim.'
   trapped_command_description: 'Teleport out of a claim you''re trapped in.'
+  terreno_command_description: 'Manage your land claims (Portuguese command surface).'
+  terreno_help_header: '[Land Commands](#00fb9a bold) [(/terreno)](gray)\n[List of all available actions](gray)'
+  terreno_admin_help_header: '[Admin Land Commands](#00fb9a bold) [(/terreno admin)](gray)\n[List of admin actions](gray)'
+  no_pvp_in_claim: '[PvP este complet dezactivat în acest claim.](#ff7e5e)'

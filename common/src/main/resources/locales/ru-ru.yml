@@ -239,3 +239,7 @@ locales:
   claimban_command_description: 'Заблокировать игрока в привате.'
   trapped_command_description: 'Телепортироваться из привата.'
   giftclaimblocks_command_description: 'Подарить блоки привата другому игроку.'
+  terreno_command_description: 'Manage your land claims (Portuguese command surface).'
+  terreno_help_header: '[Land Commands](#00fb9a bold) [(/terreno)](gray)\n[List of all available actions](gray)'
+  terreno_admin_help_header: '[Admin Land Commands](#00fb9a bold) [(/terreno admin)](gray)\n[List of admin actions](gray)'
+  no_pvp_in_claim: '[PvP полностью отключён в этом привате.](#ff7e5e)'
