@@ -108,6 +108,12 @@ public class TerrenoCommand extends Command implements TabCompletable {
                 .findFirst();
     }
 
+    private boolean hasAnyAdminAccess(@NotNull CommandUser user) {
+        return CommandRoutes.ADMIN_ROUTES.values().stream()
+                .map(this::findByName)
+                .anyMatch(opt -> opt.map(c -> c.hasPermission(user)).orElse(false));
+    }
+
     private void sendHelp(@NotNull CommandUser executor, boolean admin, int page) {
         executor.sendMessage(getHelpList(executor, admin).getNearestValidPage(page));
     }
@@ -157,7 +163,9 @@ public class TerrenoCommand extends Command implements TabCompletable {
                         .filter(e -> findByName(e.getValue()).map(c -> c.hasPermission(user)).orElse(false))
                         .map(Map.Entry::getKey)
                         .toList());
-                out.add(CommandRoutes.ADMIN_PREFIX);
+                if (hasAnyAdminAccess(user)) {
+                    out.add(CommandRoutes.ADMIN_PREFIX);
+                }
                 out.add("help");
                 yield out;
             }
