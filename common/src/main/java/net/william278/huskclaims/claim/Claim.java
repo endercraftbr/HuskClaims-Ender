@@ -360,6 +360,16 @@ public class Claim implements Highlightable {
     }
 
     /**
+     * Clear all trust levels in this claim and its child claims.
+     */
+    public void clearTrustLevels() {
+        trustedUsers.clear();
+        trustedGroups.clear();
+        trustedTags.clear();
+        getChildren().forEach(Claim::clearTrustLevels);
+    }
+
+    /**
      * Get the {@link TrustLevel} of the given group in this claim
      *
      * @param group  the group to get the trust level for

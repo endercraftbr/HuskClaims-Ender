@@ -23,6 +23,7 @@ import net.william278.huskclaims.HuskClaims;
 import net.william278.huskclaims.claim.ClaimingMode;
 import net.william278.huskclaims.claim.ServerWorldClaim;
 import net.william278.huskclaims.user.ClaimBlocksManager;
+import net.william278.huskclaims.user.CommandUser;
 import net.william278.huskclaims.user.OnlineUser;
 import net.william278.huskclaims.user.Preferences;
 import net.william278.huskclaims.user.User;
@@ -31,6 +32,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.StringJoiner;
 
 public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabCompletable, GlobalClaimsProvider {
 
@@ -47,13 +49,27 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
 
     @Override
     public void execute(@NotNull OnlineUser executor, @NotNull String[] args) {
+        execute(executor, args, getName());
+    }
+
+    void execute(@NotNull CommandUser executor, @NotNull String[] args, @NotNull String confirmationCommandPath) {
+        if (!(executor instanceof OnlineUser online)) {
+            getPlugin().getLocales().getLocale("error_command_in_game_only")
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
+        execute(online, args, confirmationCommandPath);
+    }
+
+    private void execute(@NotNull OnlineUser executor, @NotNull String[] args,
+                         @NotNull String confirmationCommandPath) {
         final ClaimingMode mode = plugin.getCachedUserPreferences(executor.getUuid())
                 .map(Preferences::getClaimingMode).orElse(ClaimingMode.CLAIMS);
         final boolean confirm = parseConfirmArg(args);
 
         // Handle contextually based on current claiming mode
         switch (mode) {
-            case ADMIN_CLAIMS -> userDeleteAllAdminClaims(executor, confirm);
+            case ADMIN_CLAIMS -> userDeleteAllAdminClaims(executor, confirm, confirmationCommandPath);
             case CLAIMS -> {
                 final Optional<User> optionalUser = resolveUser(executor, args);
                 if (optionalUser.isEmpty()) {
@@ -68,14 +84,15 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
                             .ifPresent(executor::sendMessage);
                     return;
                 }
-                userDeleteAllUserClaims(executor, user, confirm);
+                userDeleteAllUserClaims(executor, user, confirm, confirmationCommandPath);
             }
             case CHILD_CLAIMS -> plugin.getLocales().getLocale("error_delete_all_children")
                     .ifPresent(executor::sendMessage);
         }
     }
 
-    private void userDeleteAllAdminClaims(@NotNull OnlineUser executor, boolean confirm) {
+    private void userDeleteAllAdminClaims(@NotNull OnlineUser executor, boolean confirm,
+                                          @NotNull String confirmationCommandPath) {
         // Require admin claiming permission
         if (!ClaimingMode.ADMIN_CLAIMS.canUse(executor)) {
             plugin.getLocales().getLocale("error_no_permission")
@@ -94,7 +111,7 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
         // Require confirmation
         if (!confirm) {
             plugin.getLocales().getLocale("delete_all_admin_claims_confirm",
-                            Integer.toString(claims.size()), String.format("%s confirm", getName()))
+                            Integer.toString(claims.size()), getConfirmationCommand(confirmationCommandPath))
                     .ifPresent(executor::sendMessage);
             return;
         }
@@ -108,7 +125,8 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
         });
     }
 
-    private void userDeleteAllUserClaims(@NotNull OnlineUser executor, @NotNull User user, boolean confirm) {
+    private void userDeleteAllUserClaims(@NotNull OnlineUser executor, @NotNull User user, boolean confirm,
+                                         @NotNull String confirmationCommandPath) {
         // Check the user has claims
         final List<ServerWorldClaim> claims = getUserClaims(user);
         if (claims.isEmpty()) {
@@ -120,7 +138,7 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
         // Require confirmation
         if (!confirm) {
             plugin.getLocales().getLocale("delete_all_claims_confirm", user.getName(),
-                            Integer.toString(claims.size()), String.format("%s %s confirm", getName(), user.getName()))
+                            Integer.toString(claims.size()), getConfirmationCommand(confirmationCommandPath, user.getName()))
                     .ifPresent(executor::sendMessage);
             return;
         }
@@ -136,6 +154,19 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
             plugin.getHighlighter(executor).stopHighlighting(executor);
             plugin.invalidateClaimListCache(user.getUuid());
         });
+    }
+
+    @NotNull
+    static String getConfirmationCommand(@NotNull String commandPath, @NotNull String... args) {
+        final StringJoiner joiner = new StringJoiner(" ");
+        joiner.add(commandPath);
+        for (String arg : args) {
+            if (!arg.isBlank()) {
+                joiner.add(arg);
+            }
+        }
+        joiner.add("confirm");
+        return joiner.toString();
     }
 
 }

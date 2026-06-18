@@ -113,6 +113,8 @@ public interface CommandProvider {
         commands.add(new TrustListCommand(getPlugin()));
         commands.add(new UnTrustCommand(getPlugin()));
         commands.add(new TransferClaimCommand(getPlugin()));
+        commands.add(new ClearClaimTrustsCommand(getPlugin()));
+        commands.add(new TransferAllClaimsCommand(getPlugin()));
         commands.add(new UserGroupsCommand(getPlugin()));
         commands.add(new UnClaimCommand(getPlugin()));
         commands.add(new UnClaimAllCommand(getPlugin()));

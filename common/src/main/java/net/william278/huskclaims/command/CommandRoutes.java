@@ -74,7 +74,9 @@ public final class CommandRoutes {
             Map.entry("flags", "claimflags"),
             Map.entry("bypass", "ignoreclaims"),
             Map.entry("signspy", "signspy"),
-            Map.entry("transferir", "transferclaim")
+            Map.entry("transferir", "transferclaim"),
+            Map.entry("limparconfiancas", "clearclaimtrusts"),
+            Map.entry("transferirtodos", "transferallclaims")
     );
 
     public static Optional<String> resolveUser(@NotNull String alias) {

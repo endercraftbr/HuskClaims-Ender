@@ -60,6 +60,7 @@ class CommandRoutesTests {
     void resolveUserRouteReturnsInternalName() {
         assertEquals("claim", CommandRoutes.resolveUser("criar").orElseThrow());
         assertEquals("trust", CommandRoutes.resolveUser("confiar").orElseThrow());
+        assertEquals("unclaimall", CommandRoutes.resolveUser("abandonartodos").orElseThrow());
         assertTrue(CommandRoutes.resolveUser("nope").isEmpty());
     }
 
@@ -67,5 +68,19 @@ class CommandRoutesTests {
     void resolveAdminRouteReturnsInternalName() {
         assertEquals("claimflags", CommandRoutes.resolveAdmin("flags").orElseThrow());
         assertEquals("transferclaim", CommandRoutes.resolveAdmin("transferir").orElseThrow());
+        assertEquals("clearclaimtrusts", CommandRoutes.resolveAdmin("limparconfiancas").orElseThrow());
+        assertEquals("transferallclaims", CommandRoutes.resolveAdmin("transferirtodos").orElseThrow());
+    }
+
+    @Test
+    void routedUnClaimAllUserConfirmationCommandUsesTerrenoPath() {
+        assertEquals("terreno abandonartodos $MenyMine confirm",
+                UnClaimAllCommand.getConfirmationCommand("terreno abandonartodos", "$MenyMine"));
+    }
+
+    @Test
+    void routedUnClaimAllAdminConfirmationCommandUsesTerrenoPath() {
+        assertEquals("terreno abandonartodos confirm",
+                UnClaimAllCommand.getConfirmationCommand("terreno abandonartodos"));
     }
 }

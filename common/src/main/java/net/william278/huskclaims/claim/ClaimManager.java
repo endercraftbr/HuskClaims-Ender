@@ -36,6 +36,7 @@ import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.logging.Level;
@@ -275,6 +276,73 @@ public interface ClaimManager extends ClaimHandler, ClaimEditor, ClaimPruner {
                 .send(broker, executor));
         getPlugin().removeAllMappedAdminClaims();
         getPlugin().invalidateAdminClaimListCache();
+    }
+
+    /**
+     * Clear all trust levels from claims owned by a user.
+     *
+     * @param executor The user who is clearing trusts
+     * @param user     The user whose claim trusts are being cleared
+     */
+    default void clearClaimTrusts(@NotNull OnlineUser executor, @NotNull User user) {
+        getPlugin().runQueued(() -> getPlugin().getDatabase().getAllClaimWorlds().entrySet().stream()
+                .filter(world -> world.getValue().clearTrustLevelsBy(user.getUuid()))
+                .forEach(world -> {
+                    if (getPlugin().getClaimWorld(world.getKey().world()).isPresent()) {
+                        getPlugin().getClaimWorlds().put(world.getKey().world().getName(), world.getValue());
+                    }
+                    getDatabase().updateClaimWorld(world.getValue());
+                }));
+        getPlugin().getBroker().ifPresent(broker -> Message.builder()
+                .type(Message.MessageType.CLEAR_CLAIM_TRUSTS)
+                .payload(Payload.uuid(user.getUuid()))
+                .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
+                .send(broker, executor));
+        getPlugin().invalidateClaimListCache(user.getUuid());
+    }
+
+    /**
+     * Transfer all claims owned by one user to another user.
+     *
+     * @param executor          The user who is transferring claims
+     * @param owner             The current claim owner
+     * @param newOwner          The new claim owner
+     * @param transferredBlocks The total surface area being transferred
+     */
+    default void transferAllClaims(@NotNull OnlineUser executor, @NotNull User owner, @NotNull User newOwner,
+                                   long transferredBlocks) {
+        getPlugin().editClaimBlocks(
+                owner, ClaimBlocksManager.ClaimBlockSource.CLAIM_TRANSFER_AWAY,
+                blocks -> blocks + transferredBlocks
+        );
+        getPlugin().editSpentClaimBlocks(
+                owner, ClaimBlocksManager.ClaimBlockSource.CLAIM_TRANSFER_AWAY,
+                blocks -> blocks - transferredBlocks
+        );
+        getPlugin().editSpentClaimBlocks(
+                newOwner, ClaimBlocksManager.ClaimBlockSource.CLAIM_CREATED,
+                blocks -> blocks + transferredBlocks
+        );
+
+        getPlugin().removeAllMappedClaims(owner.getUuid());
+        getPlugin().runQueued(() -> getPlugin().getDatabase().getAllClaimWorlds().entrySet().stream()
+                .filter(world -> world.getValue().transferClaimsBy(owner, newOwner) > 0)
+                .forEach(world -> {
+                    final Optional<ClaimWorld> loaded = getPlugin().getClaimWorld(world.getKey().world());
+                    if (loaded.isPresent()) {
+                        getPlugin().getClaimWorlds().put(world.getKey().world().getName(), world.getValue());
+                        world.getValue().getClaimsByUser(newOwner.getUuid())
+                                .forEach(claim -> getPlugin().addMappedClaim(claim, world.getValue()));
+                    }
+                    getDatabase().updateClaimWorld(world.getValue());
+                }));
+        getPlugin().getBroker().ifPresent(broker -> Message.builder()
+                .type(Message.MessageType.TRANSFER_ALL_CLAIMS)
+                .payload(Payload.userList(List.of(owner, newOwner)))
+                .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
+                .send(broker, executor));
+        getPlugin().invalidateClaimListCache(owner.getUuid());
+        getPlugin().invalidateClaimListCache(newOwner.getUuid());
     }
 
     /**

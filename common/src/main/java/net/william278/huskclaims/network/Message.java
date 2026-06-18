@@ -162,6 +162,14 @@ public class Message {
          */
         DELETE_ALL_CLAIMS,
         /**
+         * Request all servers to clear trust levels from claims owned by the user in the payload.
+         */
+        CLEAR_CLAIM_TRUSTS,
+        /**
+         * Request all servers to transfer all claims from one user to another using the payload user list.
+         */
+        TRANSFER_ALL_CLAIMS,
+        /**
          * Invalidate the user cache for the user by payload.
          */
         INVALIDATE_USER_CACHE,

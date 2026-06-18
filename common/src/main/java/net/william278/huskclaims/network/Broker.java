@@ -52,6 +52,8 @@ public abstract class Broker implements MessageHandler {
             case REQUEST_USER_LIST -> handleRequestUserList(message, receiver);
             case UPDATE_USER_LIST -> handleUpdateUserList(message);
             case DELETE_ALL_CLAIMS -> handleDeleteAllClaims(message);
+            case CLEAR_CLAIM_TRUSTS -> handleClearClaimTrusts(message);
+            case TRANSFER_ALL_CLAIMS -> handleTransferAllClaims(message);
             case INVALIDATE_USER_GROUPS -> handleInvalidateUserGroups(message);
             case INVALIDATE_USER_CACHE -> handleInvalidateUserCache(message);
             case SIGN_WRITE -> handleSignWrite(message);

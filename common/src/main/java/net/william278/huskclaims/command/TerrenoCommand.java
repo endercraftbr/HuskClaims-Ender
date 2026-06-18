@@ -66,7 +66,8 @@ public class TerrenoCommand extends Command implements TabCompletable {
                         .ifPresent(executor::sendMessage);
                 return;
             }
-            dispatch(executor, internalAdmin.get(), removeFirstArg(removeFirstArg(args)));
+            dispatch(executor, internalAdmin.get(), removeFirstArg(removeFirstArg(args)),
+                    String.format("%s %s %s", CommandRoutes.ROOT, CommandRoutes.ADMIN_PREFIX, adminAlias));
             return;
         }
 
@@ -81,10 +82,12 @@ public class TerrenoCommand extends Command implements TabCompletable {
                     .ifPresent(executor::sendMessage);
             return;
         }
-        dispatch(executor, internal.get(), removeFirstArg(args));
+        dispatch(executor, internal.get(), removeFirstArg(args),
+                String.format("%s %s", CommandRoutes.ROOT, first));
     }
 
-    private void dispatch(@NotNull CommandUser executor, @NotNull String internalName, @NotNull String[] childArgs) {
+    private void dispatch(@NotNull CommandUser executor, @NotNull String internalName, @NotNull String[] childArgs,
+                          @NotNull String commandPath) {
         final Optional<Command> target = findByName(internalName);
         if (target.isEmpty()) {
             plugin.getLocales().getLocale("error_invalid_syntax", getUsage())
@@ -99,6 +102,10 @@ public class TerrenoCommand extends Command implements TabCompletable {
         }
         // Cooldown is already enforced by Command.onExecuted() on this TerrenoCommand
         // before execute() runs, so call execute() directly to avoid double cooldown.
+        if (cmd instanceof UnClaimAllCommand unClaimAllCommand) {
+            unClaimAllCommand.execute(executor, childArgs, commandPath);
+            return;
+        }
         cmd.execute(executor, childArgs);
     }
 

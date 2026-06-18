@@ -264,6 +264,46 @@ public class ClaimWorld {
     }
 
     /**
+     * Clear all trust levels from claims owned by a specific user.
+     *
+     * @param owner the owner whose claims should have trust levels cleared
+     * @return if any claims were changed
+     */
+    public boolean clearTrustLevelsBy(@NotNull UUID owner) {
+        final Set<Claim> claims = userClaims.get(owner);
+        if (claims == null || claims.isEmpty()) {
+            return false;
+        }
+        claims.forEach(Claim::clearTrustLevels);
+        return true;
+    }
+
+    /**
+     * Transfer all claims owned by a specific user to another user.
+     *
+     * @param owner    the current owner
+     * @param newOwner the new owner
+     * @return the number of parent claims transferred
+     */
+    public int transferClaimsBy(@NotNull User owner, @NotNull User newOwner) {
+        if (owner.equals(newOwner)) {
+            return 0;
+        }
+
+        final Set<Claim> claims = userClaims.remove(owner.getUuid());
+        if (claims == null || claims.isEmpty()) {
+            return 0;
+        }
+
+        claims.forEach(claim -> claim.setOwner(newOwner.getUuid()));
+        cacheUser(newOwner);
+        userClaims.computeIfAbsent(newOwner.getUuid(),
+                k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_USER_CACHE_CAPACITY,
+                        LOW_LATENCY_LOAD_FACTOR).keySet()).addAll(claims);
+        return claims.size();
+    }
+
+    /**
      * Delete all admin claims in this world
      *
      * @return if any admin claims were removed

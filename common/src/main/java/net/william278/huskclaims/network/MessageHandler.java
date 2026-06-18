@@ -65,6 +65,35 @@ public interface MessageHandler {
                 });
     }
 
+    // Handle inbound clear claim trust requests
+    default void handleClearClaimTrusts(@NotNull Message message) {
+        message.getPayload().getUuid().ifPresent(uuid -> {
+            getPlugin().getClaimWorlds().forEach((key, value) -> value.clearTrustLevelsBy(uuid));
+            getPlugin().invalidateClaimListCache(uuid);
+        });
+    }
+
+    // Handle inbound transfer all claims requests
+    default void handleTransferAllClaims(@NotNull Message message) {
+        message.getPayload().getUserList()
+                .filter(users -> users.size() >= 2)
+                .ifPresent(users -> {
+                    final User oldOwner = users.get(0);
+                    final User newOwner = users.get(1);
+                    getPlugin().removeAllMappedClaims(oldOwner.getUuid());
+                    getPlugin().getClaimWorlds().forEach((key, value) -> {
+                        if (value.transferClaimsBy(oldOwner, newOwner) > 0) {
+                            value.getClaimsByUser(newOwner.getUuid())
+                                    .forEach(claim -> getPlugin().addMappedClaim(claim, value));
+                        }
+                    });
+                    getPlugin().invalidateClaimListCache(oldOwner.getUuid());
+                    getPlugin().invalidateClaimListCache(newOwner.getUuid());
+                    getPlugin().invalidateSavedUserCache(oldOwner.getUuid());
+                    getPlugin().invalidateSavedUserCache(newOwner.getUuid());
+                });
+    }
+
     // Handle inbound user group updates
     default void handleInvalidateUserGroups(@NotNull Message message) {
         message.getPayload().getUuid().ifPresent(
