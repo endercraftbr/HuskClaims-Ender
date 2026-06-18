@@ -30,6 +30,7 @@ import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -42,6 +43,7 @@ public interface ClaimBlocksManager {
     // Permission to grant hourly claim blocks
     String HOURLY_BLOCKS_PERMISSION = "huskclaims.hourly_blocks.";
     String MAX_CLAIM_BLOCKS_PERMISSION = "huskclaims.max_claim_blocks.";
+    String MAX_HOURLY_CLAIM_BLOCKS_PERMISSION = "huskclaims.max_hourly_claim_blocks.";
 
     Optional<SavedUser> getCachedSavedUser(@NotNull UUID uuid);
 
@@ -82,14 +84,15 @@ public interface ClaimBlocksManager {
     @Blocking
     default void editClaimBlocks(@NotNull User user, @NotNull SavedUserProvider.ClaimBlockSource source,
                                  @NotNull Function<Long, Long> consumer, @Nullable Consumer<Long> callback) {
-        // Determine max claim blocks
-        long maxClaimBlocks = getPlugin().getSettings().getClaims().getMaximumClaimBlocks();
-        if (user instanceof OnlineUser onlineUser) {
-            maxClaimBlocks = onlineUser.getNumericalPermission(MAX_CLAIM_BLOCKS_PERMISSION).orElse(maxClaimBlocks);
-        }
-        if (maxClaimBlocks < 0) {
-            maxClaimBlocks = Long.MAX_VALUE;
-        }
+        editClaimBlocks(user, source, consumer,
+                callback == null ? null : (savedUser, newBlocks) -> callback.accept(newBlocks));
+    }
+
+    @Blocking
+    default void editClaimBlocks(@NotNull User user, @NotNull SavedUserProvider.ClaimBlockSource source,
+                                 @NotNull Function<Long, Long> consumer,
+                                 @Nullable BiConsumer<SavedUser, Long> callback) {
+        final long maxClaimBlocks = getMaxClaimBlocks(user);
 
         // Calculate block balance
         long originalBlocks = getPlugin().getClaimBlocks(user.getUuid());
@@ -108,7 +111,7 @@ public interface ClaimBlocksManager {
                     }
                     savedUser.setClaimBlocks(newBlocks);
                     if (callback != null) {
-                        callback.accept(newBlocks);
+                        callback.accept(savedUser, newBlocks);
                     }
                 })
         );
@@ -117,7 +120,7 @@ public interface ClaimBlocksManager {
     @Blocking
     default void editClaimBlocks(@NotNull User user, @NotNull SavedUserProvider.ClaimBlockSource source,
                                  @NotNull Function<Long, Long> consumer) {
-        editClaimBlocks(user, source, consumer, null);
+        editClaimBlocks(user, source, consumer, (BiConsumer<SavedUser, Long>) null);
     }
 
     @Blocking
@@ -139,30 +142,40 @@ public interface ClaimBlocksManager {
 
     @Blocking
     default void grantHourlyClaimBlocks(@NotNull OnlineUser user) {
-        // Validate that the user still has accessible saved data before proceeding
-        // This prevents race conditions when users disconnect during scheduler execution
-        if (getCachedSavedUser(user.getUuid()).isEmpty()) {
-            // User not in cache - skip database lookup during scheduler execution to avoid blocking
-            // This prevents performance issues and indicates user likely disconnected
+        final Optional<SavedUser> cached = getCachedSavedUser(user.getUuid());
+        if (cached.isEmpty()) {
             return;
         }
 
+        final SavedUser savedUser = cached.get();
         final long hourlyBlocks = user.getNumericalPermission(HOURLY_BLOCKS_PERMISSION)
                 .orElse(getPlugin().getSettings().getClaims().getHourlyClaimBlocks()) / HOURLY_BLOCKS_UPDATES;
-        if (hourlyBlocks <= 0) {
+        final long toGrant = computeEffectiveHourlyGrant(
+                savedUser.getHourlyClaimBlocksEarned(),
+                getMaxHourlyClaimBlocks(user),
+                hourlyBlocks,
+                savedUser.getClaimBlocks(),
+                savedUser.getSpentClaimBlocks(),
+                getMaxClaimBlocks(user)
+        );
+        if (toGrant <= 0) {
             return;
         }
 
+        final long originalBlocks = savedUser.getClaimBlocks();
         try {
-            // Double-check user is still online right before block editing to minimize TOCTOU window
             if (!getPlugin().getOnlineUserMap().containsKey(user.getUuid())) {
                 return;
             }
-            editClaimBlocks(user, ClaimBlockSource.HOURLY_BLOCKS, (blocks -> blocks + hourlyBlocks));
+            editClaimBlocks(user, ClaimBlockSource.HOURLY_BLOCKS, total -> total + toGrant,
+                    (saved, newBlocks) -> {
+                        final long granted = newBlocks - originalBlocks;
+                        if (granted > 0) {
+                            saved.setHourlyClaimBlocksEarned(saved.getHourlyClaimBlocksEarned() + granted);
+                        }
+                    });
         } catch (IllegalArgumentException e) {
-            // Log warning if user data becomes unavailable during execution
-            // This can happen if user disconnects after validation but before block editing
-            getPlugin().log(Level.WARNING, "Failed to grant hourly claim blocks to user " + 
+            getPlugin().log(Level.WARNING, "Failed to grant hourly claim blocks to user " +
                 user.getUuid() + " (user data unavailable): " + e.getMessage());
         }
     }
@@ -205,6 +218,46 @@ public interface ClaimBlocksManager {
                 Duration.ofMinutes(60 / HOURLY_BLOCKS_UPDATES),
                 getFirstClaimBlocksUpdateDelay()
         ).run();
+    }
+
+    default long getMaxClaimBlocks(@NotNull User user) {
+        long maxClaimBlocks = getPlugin().getSettings().getClaims().getMaximumClaimBlocks();
+        if (user instanceof OnlineUser onlineUser) {
+            maxClaimBlocks = onlineUser.getNumericalPermission(MAX_CLAIM_BLOCKS_PERMISSION).orElse(maxClaimBlocks);
+        }
+        return maxClaimBlocks < 0 ? Long.MAX_VALUE : maxClaimBlocks;
+    }
+
+    default long getMaxHourlyClaimBlocks(@NotNull OnlineUser user) {
+        long maxHourly = user.getNumericalPermission(MAX_HOURLY_CLAIM_BLOCKS_PERMISSION)
+                .orElse(getPlugin().getSettings().getClaims().getMaximumHourlyClaimBlocks());
+        return maxHourly < 0 ? Long.MAX_VALUE : maxHourly;
+    }
+
+    static long calculateHourlyGrant(long earned, long maxHourly, long hourlyBlocks) {
+        if (hourlyBlocks <= 0) {
+            return 0;
+        }
+        if (maxHourly == Long.MAX_VALUE) {
+            return hourlyBlocks;
+        }
+        if (earned >= maxHourly) {
+            return 0;
+        }
+        return Math.min(hourlyBlocks, maxHourly - earned);
+    }
+
+    static long computeEffectiveHourlyGrant(long earned, long maxHourly, long hourlyBlocks,
+                                            long available, long spent, long maxClaimBlocks) {
+        final long hourlyGrant = calculateHourlyGrant(earned, maxHourly, hourlyBlocks);
+        if (hourlyGrant <= 0) {
+            return 0;
+        }
+        final long room = maxClaimBlocks - (available + spent);
+        if (room <= 0) {
+            return 0;
+        }
+        return Math.min(hourlyGrant, room);
     }
 
     @NotNull

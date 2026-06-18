@@ -38,8 +38,9 @@ These numerical permissions let you control the number of [[claim blocks]] to aw
 
 | Permission                             | Description                                                                            |
 |----------------------------------------|----------------------------------------------------------------------------------------|
-| `huskclaims.hourly_blocks.(amount)`    | Specify the integer `(amount)` of claim blocks this player should receive hourly.      |
-| `huskclaims.max_claim_blocks.(amount)` | Specify the maximum integer `(amount)` of claim blocks this player can have and spend. |
+| `huskclaims.hourly_blocks.(amount)`           | Specify the integer `(amount)` of claim blocks this player should receive hourly.                 |
+| `huskclaims.max_hourly_claim_blocks.(amount)` | Specify the maximum integer `(amount)` of claim blocks this player can earn from playtime hourly. |
+| `huskclaims.max_claim_blocks.(amount)`      | Specify the maximum integer `(amount)` of claim blocks this player can have and spend.            |
 
 
 ## Trust Tags

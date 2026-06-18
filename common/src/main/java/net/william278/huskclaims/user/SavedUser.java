@@ -50,12 +50,35 @@ public class SavedUser {
     @Range(from = 0, to = MAX_CLAIM_BLOCKS)
     private long spentClaimBlocks;
     @Setter
+    @Range(from = 0, to = MAX_CLAIM_BLOCKS)
+    private long hourlyClaimBlocksEarned;
+    @Setter
     @Deprecated(since = "1.4.5", forRemoval = true)
     private int hoursPlayed;
 
     public SavedUser(@NotNull User user, @NotNull Preferences preferences,
                      @NotNull OffsetDateTime lastLogin, long claimBlocks, long spentClaimBlocks) {
         this(user, preferences, lastLogin, claimBlocks, spentClaimBlocks, 0);
+    }
+
+    public SavedUser(@NotNull User user, @NotNull Preferences preferences,
+                     @NotNull OffsetDateTime lastLogin, long claimBlocks, long spentClaimBlocks,
+                     long hourlyClaimBlocksEarned) {
+        this(user, preferences, lastLogin, claimBlocks, spentClaimBlocks, hourlyClaimBlocksEarned, 0);
+    }
+
+    /**
+     * Estimate hourly claim blocks earned for migration backfill.
+     *
+     * @since 1.5
+     */
+    public static long calculateHourlyBlocksBackfill(long claimBlocks, long spentClaimBlocks,
+                                                     long startingClaimBlocks, long maxHourly) {
+        long backfill = Math.max(0, claimBlocks + spentClaimBlocks - startingClaimBlocks);
+        if (maxHourly >= 0) {
+            backfill = Math.min(backfill, maxHourly);
+        }
+        return backfill;
     }
 
     public long getDaysSinceLastLogin() {

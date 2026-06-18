@@ -205,6 +205,12 @@ public class MongoDbDatabase extends Database {
                         Updates.set("spent_claim_blocks", 0L)
                 );
             }
+            case ADD_HOURLY_CLAIM_BLOCKS_EARNED_COLUMN -> {
+                userCollection.updateMany(
+                        Filters.exists("hourly_claim_blocks_earned", false),
+                        Updates.set("hourly_claim_blocks_earned", 0L)
+                );
+            }
             default -> {
                 throw new UnsupportedOperationException("MongoDB migration " + migration.name()
                         + " is not implemented in performMongoMigration");
@@ -256,6 +262,27 @@ public class MongoDbDatabase extends Database {
     }
 
     @Override
+    public void backfillHourlyClaimBlocksEarned(long startingClaimBlocks, long maxHourly) {
+        try {
+            Document earned = new Document("$max", List.of(0,
+                    new Document("$subtract", List.of(
+                            new Document("$add", List.of("$claim_blocks", "$spent_claim_blocks")),
+                            startingClaimBlocks
+                    ))
+            ));
+            if (maxHourly >= 0) {
+                earned = new Document("$min", List.of(maxHourly, earned));
+            }
+            userCollection.updateMany(
+                    new Document(),
+                    List.of(new Document("$set", new Document("hourly_claim_blocks_earned", earned)))
+            );
+        } catch (Exception e) {
+            plugin.log(Level.SEVERE, "Failed to backfill hourly claim blocks earned", e);
+        }
+    }
+
+    @Override
     public void createUser(@NotNull SavedUser saved) {
         try {
             final Document document = savedUserToDocument(saved);
@@ -271,7 +298,8 @@ public class MongoDbDatabase extends Database {
             final Document update = new Document("$set", new Document()
                     .append("claim_blocks", user.getClaimBlocks())
                     .append("preferences", plugin.getGson().toJson(user.getPreferences()))
-                    .append("spent_claim_blocks", user.getSpentClaimBlocks()));
+                    .append("spent_claim_blocks", user.getSpentClaimBlocks())
+                    .append("hourly_claim_blocks_earned", user.getHourlyClaimBlocksEarned()));
             userCollection.updateOne(
                     Filters.eq("uuid", user.getUser().getUuid().toString()),
                     update
@@ -290,7 +318,8 @@ public class MongoDbDatabase extends Database {
                     .append("last_login", Date.from(OffsetDateTime.now().toInstant()))
                     .append("claim_blocks", data.getClaimBlocks())
                     .append("preferences", plugin.getGson().toJson(data.getPreferences()))
-                    .append("spent_claim_blocks", data.getSpentClaimBlocks());
+                    .append("spent_claim_blocks", data.getSpentClaimBlocks())
+                    .append("hourly_claim_blocks_earned", data.getHourlyClaimBlocksEarned());
             userCollection.replaceOne(
                     Filters.eq("uuid", data.getUser().getUuid().toString()),
                     document,
@@ -485,13 +514,18 @@ public class MongoDbDatabase extends Database {
         final long spentClaimBlocks = document.containsKey("spent_claim_blocks")
                 ? document.getLong("spent_claim_blocks")
                 : 0L;
+        final long hourlyClaimBlocksEarned = document.containsKey("hourly_claim_blocks_earned")
+                ? document.getLong("hourly_claim_blocks_earned")
+                : 0L;
 
-        return new SavedUser(
-                User.of(uuid, username),
-                plugin.getPreferencesFromJson(preferencesJson),
+        return mapSavedUser(
+                uuid,
+                username,
+                preferencesJson,
                 lastLogin,
                 claimBlocks,
-                spentClaimBlocks
+                spentClaimBlocks,
+                hourlyClaimBlocksEarned
         );
     }
 
@@ -502,7 +536,8 @@ public class MongoDbDatabase extends Database {
                 .append("last_login", Date.from(user.getLastLogin().toInstant()))
                 .append("claim_blocks", user.getClaimBlocks())
                 .append("preferences", plugin.getGson().toJson(user.getPreferences()))
-                .append("spent_claim_blocks", user.getSpentClaimBlocks());
+                .append("spent_claim_blocks", user.getSpentClaimBlocks())
+                .append("hourly_claim_blocks_earned", user.getHourlyClaimBlocksEarned());
     }
 
     private UserGroup documentToUserGroup(@NotNull Document document) {

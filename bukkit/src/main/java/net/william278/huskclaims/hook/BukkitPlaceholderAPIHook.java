@@ -35,7 +35,6 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.text.DecimalFormat;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -103,22 +102,17 @@ public class BukkitPlaceholderAPIHook extends Hook {
 
         @AllArgsConstructor
         private enum Placeholder {
-            CLAIM_BLOCKS((plugin, user) -> Long.toString(plugin.getCachedClaimBlocks(user))),
-            CLAIM_BLOCKS_FORMATTED((plugin, user) -> String.format("%,d", plugin.getCachedClaimBlocks(user))),
-            ACCRUED_CLAIM_BLOCKS((plugin, user) -> {
-                long started = plugin.getSettings().getClaims().getStartingClaimBlocks();
-                long available = Math.max(0, plugin.getCachedClaimBlocks(user));
-                long spent = Math.max(0, plugin.getCachedSpentClaimBlocks(user));
-                long earned = (available + spent) - started;
-                return Long.toString(started + Math.max(0, earned));
-            }),
-            ACCRUED_CLAIM_BLOCKS_FORMATTED((plugin, user) -> {
-                long started = plugin.getSettings().getClaims().getStartingClaimBlocks();
-                long available = Math.max(0, plugin.getCachedClaimBlocks(user));
-                long spent = Math.max(0, plugin.getCachedSpentClaimBlocks(user));
-                long earned = (available + spent) - started;
-                return String.format("%,d", started + Math.max(0, earned));
-            }),
+            CLAIM_BLOCKS((plugin, user) -> formatLong(available(plugin, user))),
+            CLAIM_BLOCKS_FORMATTED((plugin, user) -> formatLongFormatted(available(plugin, user))),
+            ACCRUED_CLAIM_BLOCKS((plugin, user) -> formatLong(accrued(plugin, user))),
+            ACCRUED_CLAIM_BLOCKS_FORMATTED((plugin, user) -> formatLongFormatted(accrued(plugin, user))),
+            SPENT_CLAIM_BLOCKS((plugin, user) -> formatLong(spent(plugin, user))),
+            SPENT_CLAIM_BLOCKS_FORMATTED((plugin, user) -> formatLongFormatted(spent(plugin, user))),
+            EARNED_CLAIM_BLOCKS((plugin, user) -> formatLong(earned(plugin, user))),
+            EARNED_CLAIM_BLOCKS_FORMATTED((plugin, user) -> formatLongFormatted(earned(plugin, user))),
+            STARTING_CLAIM_BLOCKS((plugin, user) -> formatLong(starting(plugin))),
+            STARTING_CLAIM_BLOCKS_FORMATTED((plugin, user) -> formatLongFormatted(starting(plugin))),
+            CLAIM_COUNT((plugin, user) -> Integer.toString(countClaims(plugin, user))),
             CURRENT_IS_CLAIMED((plugin, user) -> formatBoolean(plugin.getClaimAt(user.getPosition()).isPresent())),
             CURRENT_CLAIM_OWNER((plugin, user) -> plugin.getClaimWorld(user.getPosition().getWorld())
                     .flatMap(world -> world.getClaimAt(user.getPosition())
@@ -163,6 +157,42 @@ public class BukkitPlaceholderAPIHook extends Hook {
             @NotNull
             private static String formatBoolean(boolean bool) {
                 return bool ? PlaceholderAPIPlugin.booleanTrue() : PlaceholderAPIPlugin.booleanFalse();
+            }
+
+            private static long starting(@NotNull HuskClaims plugin) {
+                return plugin.getSettings().getClaims().getStartingClaimBlocks();
+            }
+
+            private static long available(@NotNull HuskClaims plugin, @NotNull OnlineUser user) {
+                return Math.max(0, plugin.getCachedClaimBlocks(user));
+            }
+
+            private static long spent(@NotNull HuskClaims plugin, @NotNull OnlineUser user) {
+                return Math.max(0, plugin.getCachedSpentClaimBlocks(user));
+            }
+
+            private static long earned(@NotNull HuskClaims plugin, @NotNull OnlineUser user) {
+                return Math.max(0, available(plugin, user) + spent(plugin, user) - starting(plugin));
+            }
+
+            private static long accrued(@NotNull HuskClaims plugin, @NotNull OnlineUser user) {
+                return starting(plugin) + earned(plugin, user);
+            }
+
+            private static int countClaims(@NotNull HuskClaims plugin, @NotNull OnlineUser user) {
+                return plugin.getClaimWorlds().values().stream()
+                        .mapToInt(w -> w.getClaimsByUser(user.getUuid()).size())
+                        .sum();
+            }
+
+            @NotNull
+            private static String formatLong(long value) {
+                return Long.toString(value);
+            }
+
+            @NotNull
+            private static String formatLongFormatted(long value) {
+                return String.format("%,d", value);
             }
 
             @NotNull

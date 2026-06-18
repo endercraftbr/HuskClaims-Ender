@@ -28,10 +28,12 @@ import net.william278.huskclaims.position.ServerWorld;
 import net.william278.huskclaims.position.World;
 import net.william278.huskclaims.trust.UserGroup;
 import net.william278.huskclaims.user.SavedUser;
+import net.william278.huskclaims.user.User;
 import org.intellij.lang.annotations.Language;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.time.OffsetDateTime;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +41,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.function.Consumer;
@@ -55,6 +58,34 @@ public abstract class Database {
 
     protected Database(@NotNull HuskClaims plugin) {
         this.plugin = plugin;
+    }
+
+    @NotNull
+    protected SavedUser mapSavedUser(@NotNull UUID uuid, @NotNull String username,
+                                     @NotNull String preferencesJson, @NotNull OffsetDateTime lastLogin,
+                                     long claimBlocks, long spentClaimBlocks, long hourlyClaimBlocksEarned) {
+        return new SavedUser(
+                User.of(uuid, username),
+                plugin.getPreferencesFromJson(preferencesJson),
+                lastLogin,
+                claimBlocks,
+                spentClaimBlocks,
+                hourlyClaimBlocksEarned
+        );
+    }
+
+    @NotNull
+    protected SavedUser mapSavedUserFromResultSet(@NotNull ResultSet resultSet) throws SQLException {
+        return mapSavedUser(
+                UUID.fromString(resultSet.getString("uuid")),
+                resultSet.getString("username"),
+                new String(resultSet.getBytes("preferences"), StandardCharsets.UTF_8),
+                resultSet.getTimestamp("last_login").toLocalDateTime()
+                        .atOffset(OffsetDateTime.now().getOffset()),
+                resultSet.getLong("claim_blocks"),
+                resultSet.getLong("spent_claim_blocks"),
+                resultSet.getLong("hourly_claim_blocks_earned")
+        );
     }
 
     /**
@@ -219,6 +250,15 @@ public abstract class Database {
      * @return A list of {@link SavedUser}s who have not logged in for a given number of days
      */
     public abstract List<SavedUser> getInactiveUsers(long daysInactive);
+
+    /**
+     * Backfill {@code hourly_claim_blocks_earned} for existing users after migration.
+     *
+     * @param startingClaimBlocks the configured starting claim blocks
+     * @param maxHourly           the configured maximum hourly claim blocks ({@code < 0} for unlimited)
+     * @since 1.5
+     */
+    public abstract void backfillHourlyClaimBlocksEarned(long startingClaimBlocks, long maxHourly);
 
     /**
      * Add a user to the database
@@ -425,6 +465,14 @@ public abstract class Database {
                     }
                     users.values().forEach(database::updateUser);
                 },
+                Type.MYSQL, Type.MARIADB, Type.SQLITE, Type.MONGODB
+        ),
+        ADD_HOURLY_CLAIM_BLOCKS_EARNED_COLUMN(
+                4, "add_hourly_claim_blocks_earned_column",
+                (database) -> database.backfillHourlyClaimBlocksEarned(
+                        database.plugin.getSettings().getClaims().getStartingClaimBlocks(),
+                        database.plugin.getSettings().getClaims().getMaximumHourlyClaimBlocks()
+                ),
                 Type.MYSQL, Type.MARIADB, Type.SQLITE, Type.MONGODB
         );
 

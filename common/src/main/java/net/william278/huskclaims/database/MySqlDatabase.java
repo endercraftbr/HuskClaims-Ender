@@ -216,22 +216,13 @@ public class MySqlDatabase extends Database {
     public Optional<SavedUser> getUser(@NotNull UUID uuid) {
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
-                    SELECT `uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`
+                    SELECT `uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`, `hourly_claim_blocks_earned`
                     FROM `%user_data%`
                     WHERE uuid = ?"""))) {
                 statement.setString(1, uuid.toString());
                 final ResultSet resultSet = statement.executeQuery();
                 if (resultSet.next()) {
-                    final String name = resultSet.getString("username");
-                    final String preferences = new String(resultSet.getBytes("preferences"), StandardCharsets.UTF_8);
-                    return Optional.of(new SavedUser(
-                            User.of(uuid, name),
-                            plugin.getPreferencesFromJson(preferences),
-                            resultSet.getTimestamp("last_login").toLocalDateTime()
-                                    .atOffset(OffsetDateTime.now().getOffset()),
-                            resultSet.getLong("claim_blocks"),
-                            resultSet.getLong("spent_claim_blocks")
-                    ));
+                    return Optional.of(mapSavedUserFromResultSet(resultSet));
                 }
             }
         } catch (SQLException e) {
@@ -244,23 +235,13 @@ public class MySqlDatabase extends Database {
     public Optional<SavedUser> getUser(@NotNull String username) {
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
-                    SELECT `uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`
+                    SELECT `uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`, `hourly_claim_blocks_earned`
                     FROM `%user_data%`
                     WHERE LOWER(`username`) = LOWER(?)"""))) {
                 statement.setString(1, username);
                 final ResultSet resultSet = statement.executeQuery();
                 if (resultSet.next()) {
-                    final UUID uuid = UUID.fromString(resultSet.getString("uuid"));
-                    final String name = resultSet.getString("username");
-                    final String preferences = new String(resultSet.getBytes("preferences"), StandardCharsets.UTF_8);
-                    return Optional.of(new SavedUser(
-                            User.of(uuid, name),
-                            plugin.getPreferencesFromJson(preferences),
-                            resultSet.getTimestamp("last_login").toLocalDateTime()
-                                    .atOffset(OffsetDateTime.now().getOffset()),
-                            resultSet.getLong("claim_blocks"),
-                            resultSet.getLong("spent_claim_blocks")
-                    ));
+                    return Optional.of(mapSavedUserFromResultSet(resultSet));
                 }
             }
         } catch (SQLException e) {
@@ -274,23 +255,13 @@ public class MySqlDatabase extends Database {
         final List<SavedUser> inactiveUsers = Lists.newArrayList();
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
-                    SELECT `uuid`, `username`, `last_login`, `preferences`, `claim_blocks`, `spent_claim_blocks`
+                    SELECT `uuid`, `username`, `last_login`, `preferences`, `claim_blocks`, `spent_claim_blocks`, `hourly_claim_blocks_earned`
                     FROM `%user_data%`
                     WHERE `last_login` < DATE_SUB(NOW(), INTERVAL ? DAY);"""))) {
                 statement.setLong(1, daysInactive);
                 final ResultSet resultSet = statement.executeQuery();
                 while (resultSet.next()) {
-                    final UUID uuid = UUID.fromString(resultSet.getString("uuid"));
-                    final String name = resultSet.getString("username");
-                    final String preferences = new String(resultSet.getBytes("preferences"), StandardCharsets.UTF_8);
-                    inactiveUsers.add(new SavedUser(
-                            User.of(uuid, name),
-                            plugin.getPreferencesFromJson(preferences),
-                            resultSet.getTimestamp("last_login").toLocalDateTime()
-                                    .atOffset(OffsetDateTime.now().getOffset()),
-                            resultSet.getLong("claim_blocks"),
-                            resultSet.getLong("spent_claim_blocks")
-                    ));
+                    inactiveUsers.add(mapSavedUserFromResultSet(resultSet));
                 }
             }
         } catch (SQLException e) {
@@ -301,11 +272,35 @@ public class MySqlDatabase extends Database {
     }
 
     @Override
+    public void backfillHourlyClaimBlocksEarned(long startingClaimBlocks, long maxHourly) {
+        try (Connection connection = getConnection()) {
+            final String sql = maxHourly < 0 ? format("""
+                    UPDATE `%user_data%`
+                    SET `hourly_claim_blocks_earned` = GREATEST(0, `claim_blocks` + `spent_claim_blocks` - ?)""")
+                    : format("""
+                    UPDATE `%user_data%`
+                    SET `hourly_claim_blocks_earned` = LEAST(
+                        GREATEST(0, `claim_blocks` + `spent_claim_blocks` - ?),
+                        ?
+                    )""");
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setLong(1, startingClaimBlocks);
+                if (maxHourly >= 0) {
+                    statement.setLong(2, maxHourly);
+                }
+                statement.executeUpdate();
+            }
+        } catch (SQLException e) {
+            plugin.log(Level.SEVERE, "Failed to backfill hourly claim blocks earned", e);
+        }
+    }
+
+    @Override
     public void createUser(@NotNull SavedUser saved) {
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
-                    INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`)
-                    VALUES (?, ?, ?, ?, ?, ?)"""))) {
+                    INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`, `hourly_claim_blocks_earned`)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)"""))) {
                 statement.setString(1, saved.getUser().getUuid().toString());
                 statement.setString(2, saved.getUser().getName());
                 statement.setTimestamp(3, Timestamp.valueOf(saved.getLastLogin().toLocalDateTime()));
@@ -313,6 +308,7 @@ public class MySqlDatabase extends Database {
                 statement.setBytes(5, plugin.getGson().toJson(saved.getPreferences())
                         .getBytes(StandardCharsets.UTF_8));
                 statement.setLong(6, saved.getSpentClaimBlocks());
+                statement.setLong(7, saved.getHourlyClaimBlocksEarned());
                 statement.executeUpdate();
             }
         } catch (SQLException e) {
@@ -325,13 +321,14 @@ public class MySqlDatabase extends Database {
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
                     UPDATE `%user_data%`
-                    SET `claim_blocks` = ?, `preferences` = ?, `spent_claim_blocks` = ?
+                    SET `claim_blocks` = ?, `preferences` = ?, `spent_claim_blocks` = ?, `hourly_claim_blocks_earned` = ?
                     WHERE `uuid` = ?"""))) {
                 statement.setLong(1, user.getClaimBlocks());
                 statement.setBytes(2, plugin.getGson().toJson(user.getPreferences())
                         .getBytes(StandardCharsets.UTF_8));
                 statement.setLong(3, user.getSpentClaimBlocks());
-                statement.setString(4, user.getUser().getUuid().toString());
+                statement.setLong(4, user.getHourlyClaimBlocksEarned());
+                statement.setString(5, user.getUser().getUuid().toString());
                 statement.executeUpdate();
             }
         } catch (SQLException e) {
@@ -343,9 +340,9 @@ public class MySqlDatabase extends Database {
     public void createOrUpdateUser(@NotNull SavedUser data) {
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
-                    INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE `username` = ?, `last_login` = ?, `claim_blocks` = ?, `preferences` = ?, `spent_claim_blocks` = ?;"""))) {
+                    INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`, `hourly_claim_blocks_earned`)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON DUPLICATE KEY UPDATE `username` = ?, `last_login` = ?, `claim_blocks` = ?, `preferences` = ?, `spent_claim_blocks` = ?, `hourly_claim_blocks_earned` = ?;"""))) {
                 final byte[] prefs = plugin.getGson().toJson(data.getPreferences()).getBytes(StandardCharsets.UTF_8);
                 statement.setString(1, data.getUser().getUuid().toString());
                 statement.setString(2, data.getUser().getName());
@@ -353,11 +350,13 @@ public class MySqlDatabase extends Database {
                 statement.setLong(4, data.getClaimBlocks());
                 statement.setBytes(5, prefs);
                 statement.setLong(6, data.getSpentClaimBlocks());
-                statement.setString(7, data.getUser().getName());
-                statement.setTimestamp(8, Timestamp.valueOf(LocalDateTime.now()));
-                statement.setLong(9, data.getClaimBlocks());
-                statement.setBytes(10, prefs);
-                statement.setLong(11, data.getSpentClaimBlocks());
+                statement.setLong(7, data.getHourlyClaimBlocksEarned());
+                statement.setString(8, data.getUser().getName());
+                statement.setTimestamp(9, Timestamp.valueOf(LocalDateTime.now()));
+                statement.setLong(10, data.getClaimBlocks());
+                statement.setBytes(11, prefs);
+                statement.setLong(12, data.getSpentClaimBlocks());
+                statement.setLong(13, data.getHourlyClaimBlocksEarned());
                 statement.executeUpdate();
             }
         } catch (SQLException e) {

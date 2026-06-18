@@ -59,16 +59,26 @@ If Plan is installed, HuskClaims will display HuskClaims analytics (such as Clai
 ## PlaceholderAPI
 If PlaceholderAPI is installed, HuskClaims will register a PlaceholderAPI expansion allowing you to use HuskClaims placeholders in other plugins that support PlaceholderAPI. The following placeholders are available:
 
-| Placeholder                              | Description                                                                | Example                           |
-|------------------------------------------|----------------------------------------------------------------------------|-----------------------------------|
-| `%huskclaims_claim_blocks%`              | The number of [[claim blocks]] the player has                              | `100`, `1234`, etc.               |
-| `%huskclaims_current_is_claimed%`        | Whether the player is currently standing in a claim                        | `true` or `false`                 |
-| `%huskclaims_current_claim_owner%`       | The owner of the claim the player is standing in                           | `Steve`, `an administrator`, etc. |
-| `%huskclaims_current_claim_is_trusted%`  | Whether the player has a [[trust level]] in the claim they are standing in | `true` or `false`                 |
-| `%huskclaims_current_claim_trust_level%` | The trust level of the player in the claim they are standing in            | `Access`, `Container`, etc.       |
-| `%huskclaims_can_build%`                 | Whether the player can build in the claim they are standing in             | `true` or `false`                 |
-| `%huskclaims_can_open_containers%`       | Whether the player can open containers in the claim they are standing in   | `true` or `false`                 |
-| `%huskclaims_can_interact%`              | Whether the player can interact in the claim they are standing in          | `true` or `false`                 |
+| Placeholder                                      | Description                                                                 | Example                           |
+|--------------------------------------------------|-----------------------------------------------------------------------------|-----------------------------------|
+| `%huskclaims_claim_blocks%`                      | The number of unused [[claim blocks]] the player has                        | `100`, `1234`, etc.               |
+| `%huskclaims_claim_blocks_formatted%`            | Same as above, with thousands separators                                    | `1,234`                           |
+| `%huskclaims_accrued_claim_blocks%`              | The player's total claim block limit (starting + earned)                    | `500`, `1234`, etc.               |
+| `%huskclaims_accrued_claim_blocks_formatted%`    | Same as above, with thousands separators                                    | `1,234`                           |
+| `%huskclaims_earned_claim_blocks%`             | Claim blocks earned beyond the starting amount (hourly, admin, purchase)    | `400`, `1134`, etc.               |
+| `%huskclaims_earned_claim_blocks_formatted%`     | Same as above, with thousands separators                                    | `1,134`                           |
+| `%huskclaims_starting_claim_blocks%`           | The configured starting claim block amount                                  | `100`                             |
+| `%huskclaims_starting_claim_blocks_formatted%` | Same as above, with thousands separators                                    | `100`                             |
+| `%huskclaims_spent_claim_blocks%`              | Claim blocks currently used in the player's claims                          | `200`, `500`, etc.                |
+| `%huskclaims_spent_claim_blocks_formatted%`     | Same as above, with thousands separators                                    | `500`                             |
+| `%huskclaims_claim_count%`                     | The number of claims the player has created                                 | `3`, `12`, etc.                   |
+| `%huskclaims_current_is_claimed%`                | Whether the player is currently standing in a claim                        | `true` or `false`                 |
+| `%huskclaims_current_claim_owner%`               | The owner of the claim the player is standing in                           | `Steve`, `an administrator`, etc. |
+| `%huskclaims_current_claim_is_trusted%`          | Whether the player has a [[trust level]] in the claim they are standing in | `true` or `false`                 |
+| `%huskclaims_current_claim_trust_level%`         | The trust level of the player in the claim they are standing in            | `Access`, `Container`, etc.       |
+| `%huskclaims_can_build%`                         | Whether the player can build in the claim they are standing in             | `true` or `false`                 |
+| `%huskclaims_can_open_containers%`               | Whether the player can open containers in the claim they are standing in   | `true` or `false`                 |
+| `%huskclaims_can_interact%`                      | Whether the player can interact in the claim they are standing in          | `true` or `false`                 |
 
 ## WorldGuard
 If WorldGuard is installed, HuskClaims will register a third party flag (`huskclaims-claim`), which when set to "Deny" in a WorldGuard region will prevent players from creating or resizing a claim over that region.

@@ -19,6 +19,19 @@ hourly_claim_blocks: 100
 
 This value can additionally be overridden by granting the `huskclaims.hourly_blocks.(amount)` [permission](permissions) node to a user/group, where `(amount)` is the number of claim blocks to grant that user hourly. Note this permission node does not stack; the value of the highest effective permission will be taken.
 
+## Maximum hourly claim blocks
+By default, the maximum number of claim blocks a user can earn from playtime is 10,000. This is separate from the overall claim block balance cap and only limits blocks accrued from being online while the hourly scheduler runs. Blocks from purchases, admin adjustments, gifts, or claim refunds do not count toward this limit.
+
+```yaml
+# The maximum number of hourly claim blocks a user can accumulate.
+# Override with the "huskclaims.max_hourly_claim_blocks.(amount)" permission
+maximum_hourly_claim_blocks: 10000
+```
+
+This value can additionally be overridden by granting the `huskclaims.max_hourly_claim_blocks.(amount)` [permission](permissions) node to a user/group. Set a negative value in the config to disable this cap.
+
+> **Note:** When upgrading from older versions, existing players receive an estimated `hourly_claim_blocks_earned` value based on their total blocks above the starting balance. This heuristic cannot distinguish playtime earnings from purchases, admin grants, or gifts, and uses the global config cap rather than per-player permission overrides.
+
 ## Maximum claim blocks
 By default, the maximum number of claim blocks a user can have is 9,999,999 (or just under 10 million). This value includes both spent and unspent claim blocks.
 

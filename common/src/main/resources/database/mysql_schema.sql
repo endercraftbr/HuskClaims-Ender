@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS `%user_data%`
     `last_login`         timestamp     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `claim_blocks`       bigint        NOT NULL DEFAULT 0,
     `preferences`        longblob      NOT NULL,
-    `spent_claim_blocks` bigint        NOT NULL DEFAULT 0,
+    `spent_claim_blocks`           bigint NOT NULL DEFAULT 0,
+    `hourly_claim_blocks_earned`   bigint NOT NULL DEFAULT 0,
 
     PRIMARY KEY (`uuid`)
 ) CHARACTER SET utf8

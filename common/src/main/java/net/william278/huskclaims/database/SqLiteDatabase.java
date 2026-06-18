@@ -206,22 +206,13 @@ public class SqLiteDatabase extends Database {
     @Override
     public Optional<SavedUser> getUser(@NotNull UUID uuid) {
         try (PreparedStatement statement = getConnection().prepareStatement(format("""
-                SELECT `uuid`, `username`, `last_login`, `claim_blocks`, json(`preferences`) AS preferences, `spent_claim_blocks`
+                SELECT `uuid`, `username`, `last_login`, `claim_blocks`, json(`preferences`) AS preferences, `spent_claim_blocks`, `hourly_claim_blocks_earned`
                 FROM `%user_data%`
                 WHERE uuid = ?"""))) {
             statement.setString(1, uuid.toString());
             final ResultSet resultSet = statement.executeQuery();
             if (resultSet.next()) {
-                final String name = resultSet.getString("username");
-                final String preferences = new String(resultSet.getBytes("preferences"), StandardCharsets.UTF_8);
-                return Optional.of(new SavedUser(
-                        User.of(uuid, name),
-                        plugin.getPreferencesFromJson(preferences),
-                        resultSet.getTimestamp("last_login").toLocalDateTime()
-                                .atOffset(OffsetDateTime.now().getOffset()),
-                        resultSet.getLong("claim_blocks"),
-                        resultSet.getLong("spent_claim_blocks")
-                ));
+                return Optional.of(mapSavedUserFromResultSet(resultSet));
             }
         } catch (SQLException e) {
             plugin.log(Level.SEVERE, "Failed to fetch user data from table by UUID", e);
@@ -232,23 +223,13 @@ public class SqLiteDatabase extends Database {
     @Override
     public Optional<SavedUser> getUser(@NotNull String username) {
         try (PreparedStatement statement = getConnection().prepareStatement(format("""
-                SELECT `uuid`, `username`, `last_login`, `claim_blocks`, json(`preferences`) AS preferences, `spent_claim_blocks`
+                SELECT `uuid`, `username`, `last_login`, `claim_blocks`, json(`preferences`) AS preferences, `spent_claim_blocks`, `hourly_claim_blocks_earned`
                 FROM `%user_data%`
                 WHERE LOWER(`username`) = LOWER(?)"""))) {
             statement.setString(1, username);
             final ResultSet resultSet = statement.executeQuery();
             if (resultSet.next()) {
-                final UUID uuid = UUID.fromString(resultSet.getString("uuid"));
-                final String name = resultSet.getString("username");
-                final String preferences = new String(resultSet.getBytes("preferences"), StandardCharsets.UTF_8);
-                return Optional.of(new SavedUser(
-                        User.of(uuid, name),
-                        plugin.getPreferencesFromJson(preferences),
-                        resultSet.getTimestamp("last_login").toLocalDateTime()
-                                .atOffset(OffsetDateTime.now().getOffset()),
-                        resultSet.getLong("claim_blocks"),
-                        resultSet.getLong("spent_claim_blocks")
-                ));
+                return Optional.of(mapSavedUserFromResultSet(resultSet));
             }
         } catch (SQLException e) {
             plugin.log(Level.SEVERE, "Failed to fetch user data from table by username", e);
@@ -260,23 +241,13 @@ public class SqLiteDatabase extends Database {
     public List<SavedUser> getInactiveUsers(long daysInactive) {
         final List<SavedUser> inactiveUsers = Lists.newArrayList();
         try (PreparedStatement statement = getConnection().prepareStatement(format("""
-                SELECT `uuid`, `username`, `last_login`, `claim_blocks`, json(`preferences`) AS preferences, `spent_claim_blocks`
+                SELECT `uuid`, `username`, `last_login`, `claim_blocks`, json(`preferences`) AS preferences, `spent_claim_blocks`, `hourly_claim_blocks_earned`
                 FROM `%user_data%`
                 WHERE datetime(`last_login` / 1000, 'unixepoch') < datetime('now', ?);"""))) {
             statement.setString(1, String.format("-%d days", daysInactive));
             final ResultSet resultSet = statement.executeQuery();
             while (resultSet.next()) {
-                final UUID uuid = UUID.fromString(resultSet.getString("uuid"));
-                final String name = resultSet.getString("username");
-                final String preferences = new String(resultSet.getBytes("preferences"), StandardCharsets.UTF_8);
-                inactiveUsers.add(new SavedUser(
-                        User.of(uuid, name),
-                        plugin.getPreferencesFromJson(preferences),
-                        resultSet.getTimestamp("last_login").toLocalDateTime()
-                                .atOffset(OffsetDateTime.now().getOffset()),
-                        resultSet.getLong("claim_blocks"),
-                        resultSet.getLong("spent_claim_blocks")
-                ));
+                inactiveUsers.add(mapSavedUserFromResultSet(resultSet));
             }
         } catch (SQLException e) {
             plugin.log(Level.SEVERE, "Failed to fetch list of inactive users", e);
@@ -286,10 +257,34 @@ public class SqLiteDatabase extends Database {
     }
 
     @Override
+    public void backfillHourlyClaimBlocksEarned(long startingClaimBlocks, long maxHourly) {
+        try {
+            final String sql = maxHourly < 0 ? format("""
+                    UPDATE `%user_data%`
+                    SET `hourly_claim_blocks_earned` = MAX(0, `claim_blocks` + `spent_claim_blocks` - ?)""")
+                    : format("""
+                    UPDATE `%user_data%`
+                    SET `hourly_claim_blocks_earned` = MIN(
+                        MAX(0, `claim_blocks` + `spent_claim_blocks` - ?),
+                        ?
+                    )""");
+            try (PreparedStatement statement = getConnection().prepareStatement(sql)) {
+                statement.setLong(1, startingClaimBlocks);
+                if (maxHourly >= 0) {
+                    statement.setLong(2, maxHourly);
+                }
+                statement.executeUpdate();
+            }
+        } catch (SQLException e) {
+            plugin.log(Level.SEVERE, "Failed to backfill hourly claim blocks earned", e);
+        }
+    }
+
+    @Override
     public void createUser(@NotNull SavedUser saved) {
         try (PreparedStatement statement = getConnection().prepareStatement(format("""
-                    INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`)
-                    VALUES (?, ?, ?, ?, jsonb(?), ?)"""))) {
+                    INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`, `hourly_claim_blocks_earned`)
+                    VALUES (?, ?, ?, ?, jsonb(?), ?, ?)"""))) {
             statement.setString(1, saved.getUser().getUuid().toString());
             statement.setString(2, saved.getUser().getName());
             statement.setTimestamp(3, Timestamp.valueOf(saved.getLastLogin().toLocalDateTime()));
@@ -297,6 +292,7 @@ public class SqLiteDatabase extends Database {
             statement.setBytes(5, plugin.getGson().toJson(saved.getPreferences())
                     .getBytes(StandardCharsets.UTF_8));
             statement.setLong(6, saved.getSpentClaimBlocks());
+            statement.setLong(7, saved.getHourlyClaimBlocksEarned());
             statement.executeUpdate();
         } catch (SQLException e) {
             plugin.log(Level.SEVERE, "Failed to create user in table", e);
@@ -307,13 +303,14 @@ public class SqLiteDatabase extends Database {
     public void updateUser(@NotNull SavedUser user) {
         try (PreparedStatement statement = getConnection().prepareStatement(format("""
                 UPDATE `%user_data%`
-                SET `claim_blocks` = ?, `preferences` = jsonb(?), `spent_claim_blocks` = ?
+                SET `claim_blocks` = ?, `preferences` = jsonb(?), `spent_claim_blocks` = ?, `hourly_claim_blocks_earned` = ?
                 WHERE `uuid` = ?"""))) {
             statement.setLong(1, user.getClaimBlocks());
             statement.setBytes(2, plugin.getGson().toJson(user.getPreferences())
                     .getBytes(StandardCharsets.UTF_8));
             statement.setLong(3, user.getSpentClaimBlocks());
-            statement.setString(4, user.getUser().getUuid().toString());
+            statement.setLong(4, user.getHourlyClaimBlocksEarned());
+            statement.setString(5, user.getUser().getUuid().toString());
             statement.executeUpdate();
         } catch (SQLException e) {
             plugin.log(Level.SEVERE, "Failed to update Saved User data in table", e);
@@ -323,9 +320,9 @@ public class SqLiteDatabase extends Database {
     @Override
     public void createOrUpdateUser(@NotNull SavedUser saved) {
         try (PreparedStatement statement = getConnection().prepareStatement(format("""
-                INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`)
-                VALUES (?, ?, ?, ?, jsonb(?), ?)
-                ON CONFLICT(`uuid`) DO UPDATE SET `username` = ?, `last_login` = ?, `claim_blocks` = ?, `preferences` = jsonb(?), `spent_claim_blocks` = ?;"""))) {
+                INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`, `hourly_claim_blocks_earned`)
+                VALUES (?, ?, ?, ?, jsonb(?), ?, ?)
+                ON CONFLICT(`uuid`) DO UPDATE SET `username` = ?, `last_login` = ?, `claim_blocks` = ?, `preferences` = jsonb(?), `spent_claim_blocks` = ?, `hourly_claim_blocks_earned` = ?;"""))) {
             final byte[] prefs = plugin.getGson().toJson(saved.getPreferences()).getBytes(StandardCharsets.UTF_8);
             statement.setString(1, saved.getUser().getUuid().toString());
             statement.setString(2, saved.getUser().getName());
@@ -333,11 +330,13 @@ public class SqLiteDatabase extends Database {
             statement.setLong(4, saved.getClaimBlocks());
             statement.setBytes(5, prefs);
             statement.setLong(6, saved.getSpentClaimBlocks());
-            statement.setString(7, saved.getUser().getName());
-            statement.setTimestamp(8, Timestamp.valueOf(saved.getLastLogin().toLocalDateTime()));
-            statement.setLong(9, saved.getClaimBlocks());
-            statement.setBytes(10, prefs);
-            statement.setLong(11, saved.getSpentClaimBlocks());
+            statement.setLong(7, saved.getHourlyClaimBlocksEarned());
+            statement.setString(8, saved.getUser().getName());
+            statement.setTimestamp(9, Timestamp.valueOf(saved.getLastLogin().toLocalDateTime()));
+            statement.setLong(10, saved.getClaimBlocks());
+            statement.setBytes(11, prefs);
+            statement.setLong(12, saved.getSpentClaimBlocks());
+            statement.setLong(13, saved.getHourlyClaimBlocksEarned());
             statement.executeUpdate();
         } catch (SQLException e) {
             plugin.log(Level.SEVERE, "Failed to create or update user in table", e);
