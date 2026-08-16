@@ -99,7 +99,7 @@ public abstract class ClaimsListCommand extends Command implements GlobalClaimsP
                 .setItemSeparator("\n")
                 .setCommand(String.format(
                         "/%s%s %s %s",
-                        getName(),
+                        CommandRoutes.publicPath(getName()),
                         (user == null ? "" : " " + user.getName()),
                         sort.getId(),
                         (ascend ? "ascending" : "descending")
@@ -142,7 +142,7 @@ public abstract class ClaimsListCommand extends Command implements GlobalClaimsP
             }
             options.add(locales.getRawLocale("claim_list_sort_option",
                             option.getDisplayName(plugin.getLocales()),
-                            getName(),
+                            CommandRoutes.publicPath(getName()),
                             option.getId(),
                             ascend ? "ascending" : "descending", "%current_page%")
                     .orElse(option.getDisplayName(plugin.getLocales())));

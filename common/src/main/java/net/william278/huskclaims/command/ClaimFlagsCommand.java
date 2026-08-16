@@ -157,7 +157,7 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
                 PaginatedList.of(
                         flags,
                         plugin.getLocales().getBaseList(CLAIM_FLAGS_PER_PAGE)
-                                .setCommand("/%s list".formatted(getName()))
+                                .setCommand("/%s list".formatted(CommandRoutes.publicPath(getName())))
                                 .setHeaderFormat(header).setItemSeparator("\n")
                                 .build())
                         .getNearestValidPage(page));

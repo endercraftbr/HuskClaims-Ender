@@ -27,6 +27,7 @@ import net.william278.cloplib.operation.OperationType;
 import net.william278.huskclaims.HuskClaims;
 import net.william278.huskclaims.trust.TrustLevel;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -97,7 +98,7 @@ public interface ConfigProvider {
     void setLocales(@NotNull Locales locales);
 
     /**
-     * Load the locales from the config file
+     * Load the locales from the config file, merging bundled defaults with any server overrides.
      *
      * @since 1.0
      */
@@ -105,20 +106,39 @@ public interface ConfigProvider {
         final YamlConfigurationStore<Locales> store = new YamlConfigurationStore<>(
                 Locales.class, YAML_CONFIGURATION_PROPERTIES.header(Locales.CONFIG_HEADER).build()
         );
-        // Read existing locales if present
         final Path path = getConfigDirectory().resolve(String.format("messages-%s.yml", getSettings().getLanguage()));
-        if (Files.exists(path)) {
-            setLocales(store.load(path));
+        final Locales bundleLocales = loadBundleLocales(store);
+        if (bundleLocales == null) {
             return;
         }
 
-        // Otherwise, save and read the default locales
-        try (InputStream input = getResource(String.format("locales/%s.yml", getSettings().getLanguage()))) {
-            final Locales locales = store.read(input);
-            store.save(locales, path);
-            setLocales(locales);
+        if (Files.exists(path)) {
+            setLocales(Locales.merge(bundleLocales, store.load(path)));
+            return;
+        }
+
+        store.save(bundleLocales, path);
+        setLocales(bundleLocales);
+    }
+
+    /**
+     * Load the locale file bundled with the plugin for the configured language.
+     *
+     * @param store The YAML store for reading locales
+     * @return bundled locales, or {@code null} if loading failed
+     */
+    @Nullable
+    private Locales loadBundleLocales(@NotNull YamlConfigurationStore<Locales> store) {
+        final String language = getSettings().getLanguage();
+        try (InputStream input = getResource(String.format("locales/%s.yml", language))) {
+            if (input == null) {
+                getPlugin().log(Level.SEVERE, "Bundled locale file not found for language: %s".formatted(language));
+                return null;
+            }
+            return store.read(input);
         } catch (Throwable e) {
             getPlugin().log(Level.SEVERE, "An error occurred loading the locales (invalid lang code?)", e);
+            return null;
         }
     }
 

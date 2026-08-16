@@ -87,6 +87,28 @@ public final class CommandRoutes {
         return Optional.ofNullable(ADMIN_ROUTES.get(alias.toLowerCase(Locale.ROOT)));
     }
 
+    /**
+     * Resolve the public {@code /terreno ...} command path for an internal handler name.
+     *
+     * @param internalName the {@link Command#getName()} of the handler
+     * @return the public-facing path without a leading slash (e.g. {@code terreno listar})
+     */
+    @NotNull
+    public static String publicPath(@NotNull String internalName) {
+        final String normalized = internalName.toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> entry : USER_ROUTES.entrySet()) {
+            if (entry.getValue().equalsIgnoreCase(normalized)) {
+                return ROOT + " " + entry.getKey();
+            }
+        }
+        for (Map.Entry<String, String> entry : ADMIN_ROUTES.entrySet()) {
+            if (entry.getValue().equalsIgnoreCase(normalized)) {
+                return ROOT + " " + ADMIN_PREFIX + " " + entry.getKey();
+            }
+        }
+        return internalName;
+    }
+
     private CommandRoutes() {
     }
 }

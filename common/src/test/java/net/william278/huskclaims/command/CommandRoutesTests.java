@@ -83,4 +83,23 @@ class CommandRoutesTests {
         assertEquals("terreno abandonartodos confirm",
                 UnClaimAllCommand.getConfirmationCommand("terreno abandonartodos"));
     }
+
+    @Test
+    void publicPathResolvesUserRoutes() {
+        assertEquals("terreno listar", CommandRoutes.publicPath("claimslist"));
+        assertEquals("terreno abandonar", CommandRoutes.publicPath("unclaim"));
+        assertEquals("terreno grupos", CommandRoutes.publicPath("usergroup"));
+    }
+
+    @Test
+    void publicPathResolvesAdminRoutes() {
+        assertEquals("terreno admin adminclaimslist", CommandRoutes.publicPath("adminclaimslist"));
+        assertEquals("terreno admin flags", CommandRoutes.publicPath("claimflags"));
+        assertEquals("terreno admin bypass", CommandRoutes.publicPath("ignoreclaims"));
+    }
+
+    @Test
+    void publicPathFallsBackToInternalName() {
+        assertEquals("huskclaims", CommandRoutes.publicPath("huskclaims"));
+    }
 }

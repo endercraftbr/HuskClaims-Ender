@@ -66,6 +66,22 @@ public class Locales implements PaginatedListProvider {
     Map<String, String> locales = Maps.newTreeMap();
 
     /**
+     * Merge bundled defaults with server-side overrides.
+     * Keys present in {@code overrides} take precedence.
+     *
+     * @param defaults  Locale entries shipped with the plugin
+     * @param overrides Locale entries from the server config file
+     * @return A merged locale map
+     */
+    @NotNull
+    public static Locales merge(@NotNull Locales defaults, @NotNull Locales overrides) {
+        final Locales merged = new Locales();
+        merged.locales.putAll(defaults.locales);
+        merged.locales.putAll(overrides.locales);
+        return merged;
+    }
+
+    /**
      * Returns a raw, unformatted locale loaded from the locales file
      *
      * @param localeId String identifier of the locale, corresponding to a key in the file

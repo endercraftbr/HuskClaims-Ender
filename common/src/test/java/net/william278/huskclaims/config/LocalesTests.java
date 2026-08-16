@@ -28,9 +28,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -62,6 +64,33 @@ public class LocalesTests {
         englishLocales.locales.keySet().forEach(key -> assertTrue(
                 fileKeys.contains(key), "Locale key " + key + " is missing from " + file.getName()
         ));
+    }
+
+    @Test
+    @DisplayName("Test Merging Bundle Locales With Server Overrides")
+    public void testMergeLocalesWithOverrides() {
+        try (InputStream bundle = LocalesTests.class.getClassLoader().getResourceAsStream("locales/pt-br.yml")) {
+            assertNotNull(bundle, "pt-br.yml is missing from the locales folder");
+            final Locales defaults = YamlConfigurations.read(bundle, Locales.class);
+
+            final Locales overrides = YamlConfigurations.read(
+                    new ByteArrayInputStream("""
+                            locales:
+                              error_no_permission: custom permission message
+                            """.getBytes(StandardCharsets.UTF_8)),
+                    Locales.class
+            );
+
+            final Locales merged = Locales.merge(defaults, overrides);
+
+            assertEquals("custom permission message", merged.getRawLocale("error_no_permission").orElseThrow());
+            assertTrue(merged.getRawLocale("transfer_all_claims").isPresent(),
+                    "Missing bundle keys should be inherited from defaults");
+            assertTrue(merged.getRawLocale("transfer_all_claims_confirm").isPresent(),
+                    "Missing bundle keys should be inherited from defaults");
+        } catch (Throwable e) {
+            fail("Failed to test locale merge", e);
+        }
     }
 
     @NotNull

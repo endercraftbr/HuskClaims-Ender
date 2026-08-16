@@ -85,7 +85,7 @@ public class AdminClaimsListCommand extends ClaimsListCommand implements GlobalC
                 "admin_claim_list_title",
                 locales.getRawLocale(
                         String.format("claim_list_sort_%s", ascend ? "ascending" : "descending"),
-                        getName(),
+                        CommandRoutes.publicPath(getName()),
                         sort.getId(),
                         "%current_page%"
                 ).orElse(""),

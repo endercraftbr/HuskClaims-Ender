@@ -108,7 +108,7 @@ public class UserClaimsListCommand extends ClaimsListCommand implements UserList
                 "user_claim_list_title",
                 locales.getRawLocale(
                         String.format("claim_list_sort_%s", ascend ? "ascending" : "descending"),
-                        getName(),
+                        CommandRoutes.publicPath(getName()),
                         sort.getId(),
                         "%current_page%"
                 ).orElse(""),

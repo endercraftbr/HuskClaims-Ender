@@ -52,7 +52,8 @@ public class UnClaimCommand extends InClaimOwnerCommand {
         if (plugin.getSettings().getClaims().isConfirmDeletingParentClaims() &&
                 !claim.getChildren().isEmpty() && !confirmed) {
             plugin.getLocales().getLocale("confirm_deletion_parent_claim",
-                    String.format("%s confirm", getName())).ifPresent(executor::sendMessage);
+                    UnClaimAllCommand.getConfirmationCommand(CommandRoutes.publicPath(getName())))
+                    .ifPresent(executor::sendMessage);
             return;
         }
 
