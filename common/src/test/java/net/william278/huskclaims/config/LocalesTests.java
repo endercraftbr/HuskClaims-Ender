@@ -20,6 +20,9 @@
 package net.william278.huskclaims.config;
 
 import de.exlll.configlib.YamlConfigurations;
+import de.themoep.minedown.adventure.MineDown;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -91,6 +94,19 @@ public class LocalesTests {
         } catch (Throwable e) {
             fail("Failed to test locale merge", e);
         }
+    }
+
+    @Test
+    @DisplayName("Test MineDown click events with Adventure 5")
+    public void testMineDownClickEventWithAdventure5() {
+        assertTrue(ClickEvent.Action.NAMES.keys().contains("run_command"));
+        assertNotNull(ClickEvent.Action.NAMES.value("run_command"));
+        assertNotNull(Component.text("Run").clickEvent(ClickEvent.runCommand("/huskclaims")).clickEvent());
+        final Component component = new MineDown("[Run](run_command=/huskclaims)").toComponent();
+
+        assertTrue(component.children().stream().anyMatch(child -> child.clickEvent() != null
+                        && "run_command".equals(child.clickEvent().action().toString().toLowerCase())
+                        && child.clickEvent().payload() != null));
     }
 
     @NotNull

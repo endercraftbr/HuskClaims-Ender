@@ -3,13 +3,17 @@ plugins {
     id 'maven-publish'
 }
 
+def minedownSources = configurations.create('minedownSources')
+def patchedMineDownSourceDir = layout.buildDirectory.dir('generated/sources/minedown')
+
 dependencies {
     api 'net.jodah:expiringmap:0.5.11'
     api 'commons-io:commons-io:2.19.0'
     api 'org.apache.commons:commons-text:1.13.1'
     api 'com.google.code.gson:gson:2.13.1'
     api 'com.fatboyindustrial.gson-javatime-serialisers:gson-javatime-serialisers:1.1.2'
-    api 'net.william278:minedown:1.8.2'
+    compileOnly 'net.william278:minedown:1.8.2'
+    add('minedownSources', 'net.william278:minedown:1.8.2:sources')
     api 'net.william278:paginedown:1.1.2'
     api 'net.william278.cloplib:cloplib-common:2.0.13'
     api 'net.william278:DesertWell:2.0.4'
@@ -41,6 +45,8 @@ dependencies {
     testImplementation 'com.github.plan-player-analytics:Plan:5.6.2965'
     testImplementation 'com.google.guava:guava:33.4.8-jre'
     testImplementation 'it.unimi.dsi:fastutil:8.5.16'
+    testCompileOnly 'net.kyori:adventure-api:4.24.0'
+    testRuntimeOnly 'net.kyori:adventure-api:5.2.0'
     testCompileOnly 'org.projectlombok:lombok:1.18.38'
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.38'
 
@@ -52,3 +58,95 @@ dependencies {
 
     annotationProcessor 'org.projectlombok:lombok:1.18.38'
 }
+
+tasks.register('preparePatchedMineDown') {
+    inputs.files(minedownSources)
+    outputs.dir(patchedMineDownSourceDir)
+    doLast {
+        def outputDir = patchedMineDownSourceDir.get().asFile
+        project.delete(outputDir)
+        copy {
+            from zipTree(minedownSources.singleFile)
+            into outputDir
+        }
+
+        def parser = file("${outputDir}/de/themoep/minedown/adventure/MineDownParser.java")
+        parser.text = parser.text
+                .replace(
+                        'builder.clickEvent(ClickEvent.clickEvent(ClickEvent.Action.OPEN_URL, v));',
+                        'builder.clickEvent(ClickEvent.openUrl(v));'
+                )
+                .replace(
+                        'clickEvent = ClickEvent.clickEvent(ClickEvent.Action.OPEN_URL, definition);',
+                        'clickEvent = ClickEvent.openUrl(definition);'
+                )
+                .replace(
+                        'clickAction = ClickEvent.Action.valueOf(parts[0].toUpperCase(Locale.ROOT));',
+                        'clickAction = ClickEvent.Action.NAMES.value(parts[0].toLowerCase(Locale.ROOT));'
+                )
+                .replace(
+                        'ClickEvent.Action clickAction = definition.startsWith("/") ? ClickEvent.Action.RUN_COMMAND : null;',
+                        'ClickEvent.Action clickAction = definition.startsWith("/") ? ClickEvent.Action.NAMES.value("run_command") : null;'
+                )
+                .replace(
+                        'clickAction == ClickEvent.Action.OPEN_URL',
+                        'clickAction != null && clickAction.toString().equalsIgnoreCase("open_url")'
+                )
+                .replace(
+                        'clickEvent.value()',
+                        'getClickValue(clickEvent)'
+                )
+                .replace(
+                        '''            try {
+                clickAction = ClickEvent.Action.NAMES.value(parts[0].toLowerCase(Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+            }''',
+                        '''            ClickEvent.Action parsedClickAction = ClickEvent.Action.NAMES.value(parts[0].toLowerCase(Locale.ROOT));
+            if (parsedClickAction != null) {
+                clickAction = parsedClickAction;
+            }'''
+                )
+                .replace(
+                        'clickEvent = ClickEvent.clickEvent(clickAction, valueStr);',
+                        'clickEvent = createClickEvent(clickAction, valueStr);'
+                )
+
+        def marker = '    protected MineDownParser clickEvent(ClickEvent clickEvent) {'
+        parser.text = parser.text.replace(marker, '''    private static String getClickValue(ClickEvent clickEvent) {
+        if (clickEvent.payload() instanceof ClickEvent.Payload.Text text) {
+            return text.value();
+        }
+        if (clickEvent.payload() instanceof ClickEvent.Payload.Int integer) {
+            return Integer.toString(integer.integer());
+        }
+        return clickEvent.payload().toString();
+    }
+
+    private static ClickEvent createClickEvent(ClickEvent.Action action, String value) {
+        String actionName = action.toString().toLowerCase(Locale.ROOT);
+        if (actionName.equals("open_url")) {
+            return ClickEvent.openUrl(value);
+        }
+        if (actionName.equals("open_file")) {
+            return ClickEvent.openFile(value);
+        }
+        if (actionName.equals("run_command")) {
+            return ClickEvent.runCommand(value);
+        }
+        if (actionName.equals("suggest_command")) {
+            return ClickEvent.suggestCommand(value);
+        }
+        if (actionName.equals("change_page")) {
+            return ClickEvent.changePage(Integer.parseInt(value));
+        }
+        if (actionName.equals("copy_to_clipboard")) {
+            return ClickEvent.copyToClipboard(value);
+        }
+        throw new IllegalArgumentException("Unsupported click action: " + actionName);
+    }
+
+''' + marker)
+    }
+}
+
+sourceSets.main.java.srcDir(tasks.named('preparePatchedMineDown'))
