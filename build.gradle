@@ -1,9 +1,9 @@
 import org.apache.tools.ant.filters.ReplaceTokens
 
 plugins {
-    id 'com.gradleup.shadow' version '9.0.0-beta17'
-    id 'net.minecraftforge.licenser' version '1.2.0' apply false
-    id 'dev.architectury.loom' version '1.9-SNAPSHOT' apply false
+    id 'com.gradleup.shadow' version '9.4.1'
+    id 'dev.yumi.gradle.licenser' version '3.0.1' apply false
+    id 'dev.architectury.loom' version '1.14.+' apply false
     id 'gg.essential.multi-version.root' apply false
     id 'org.ajoberstar.grgit' version '5.3.2'
     id 'maven-publish'
@@ -13,7 +13,7 @@ plugins {
 group 'net.william278'
 version findProperty('enderForkVersion') ?: "$ext.plugin_version${versionMetadata()}"
 description "$ext.plugin_description"
-defaultTasks 'licenseFormat', 'build'
+defaultTasks 'applyLicenses', 'build'
 
 ext {
     set 'version', version.toString()
@@ -63,22 +63,20 @@ subprojects {
     }
 
     apply plugin: 'com.gradleup.shadow'
-    apply plugin: 'net.minecraftforge.licenser'
+    apply plugin: 'dev.yumi.gradle.licenser'
     apply plugin: 'java'
     apply plugin: 'maven-publish'
 
     compileJava.options.encoding = 'UTF-8'
-    compileJava.options.release.set 17
+    compileJava.options.release.set 21
     javadoc.options.encoding = 'UTF-8'
     javadoc.options.addStringOption('Xdoclint:none', '-quiet')
 
     repositories {
-        mavenLocal()
         mavenCentral()
         maven { url 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/' }
         maven { url 'https://repo.papermc.io/repository/maven-public/' }
         maven { url 'https://repo.william278.net/releases/' }
-        maven { url 'https://mvn-repo.arim.space/lesser-gpl3/' }
         maven { url 'https://repo.mikeprimm.com/' }
         maven { url 'https://repo.minebench.de/' }
         maven { url 'https://api.modrinth.com/maven/' }
@@ -87,6 +85,7 @@ subprojects {
         maven { url 'https://maven.enginehub.org/repo/' }
         maven { url 'https://repo.william278.net/snapshots/' }
         maven { url 'https://jitpack.io' }
+        maven { url 'https://mvn-repo.arim.space/lesser-gpl3/' }
     }
 
     dependencies {
@@ -97,9 +96,8 @@ subprojects {
     }
 
     license {
-        header = rootProject.file('HEADER')
-        include '**/*.java'
-        newLine = true
+        rule(rootProject.file('HEADER'))
+        include('**/*.java')
     }
 
     test {

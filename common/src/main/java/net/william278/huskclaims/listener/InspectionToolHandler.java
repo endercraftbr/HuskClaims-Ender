@@ -44,7 +44,6 @@ public interface InspectionToolHandler {
     String INSPECT_NEARBY_PERMISSION = "huskclaims.inspect.nearby";
     String VIEW_LAST_SEEN_PERMISSION = "huskclaims.inspect.view_last_seen";
 
-
     // When the inspection tool (default: stick) is used
     default void onInspectionToolUse(@NotNull OperationUser opUser, @NotNull OperationPosition opPosition) {
         final OnlineUser user = (OnlineUser) opUser;
@@ -58,8 +57,6 @@ public interface InspectionToolHandler {
         // Check that the world is claimable
         final Optional<ClaimWorld> optionalWorld = getPlugin().getClaimWorld(position.getWorld());
         if (optionalWorld.isEmpty()) {
-            getPlugin().getLocales().getLocale("world_not_claimable")
-                    .ifPresent(user::sendMessage);
             return;
         }
         final ClaimWorld claimWorld = optionalWorld.get();

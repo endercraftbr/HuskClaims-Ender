@@ -22,7 +22,6 @@ package net.william278.huskclaims.database;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
-import com.google.gson.JsonSyntaxException;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoCollection;
@@ -112,7 +111,7 @@ public class MongoDbDatabase extends Database {
     }
 
     @Override
-    protected void executeScript(@NotNull Connection connection, @NotNull String name) throws SQLException {
+    protected void executeScript(@NotNull Connection connection, @NotNull String name) {
         throw new UnsupportedOperationException("MongoDB does not use SQL scripts");
     }
 
@@ -256,9 +255,9 @@ public class MongoDbDatabase extends Database {
         try {
             final long cutoffTime = System.currentTimeMillis() - (daysInactive * 24L * 60L * 60L * 1000L);
             final Date cutoffDate = new Date(cutoffTime);
-            userCollection.find(Filters.lt("last_login", cutoffDate)).forEach(document -> {
-                inactiveUsers.add(documentToSavedUser(document));
-            });
+            userCollection.find(Filters.lt("last_login", cutoffDate)).forEach(document ->
+                  inactiveUsers.add(documentToSavedUser(document))
+            );
         } catch (Exception e) {
             plugin.log(Level.SEVERE, "Failed to fetch list of inactive users", e);
             inactiveUsers.clear();
@@ -338,9 +337,9 @@ public class MongoDbDatabase extends Database {
     public Set<UserGroup> getUserGroups(@NotNull UUID uuid) {
         try {
             final Set<UserGroup> userGroups = Sets.newHashSet();
-            userGroupCollection.find(Filters.eq("uuid", uuid.toString())).forEach(document -> {
-                userGroups.add(documentToUserGroup(document));
-            });
+            userGroupCollection.find(Filters.eq("uuid", uuid.toString())).forEach(document ->
+                  userGroups.add(documentToUserGroup(document))
+            );
             return userGroups;
         } catch (Exception e) {
             plugin.log(Level.SEVERE, "Failed to fetch user groups from collection", e);
@@ -608,4 +607,3 @@ public class MongoDbDatabase extends Database {
     }
 
 }
-
