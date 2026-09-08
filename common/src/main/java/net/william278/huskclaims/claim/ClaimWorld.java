@@ -158,6 +158,9 @@ public class ClaimWorld {
         if (claim.isChildClaim()) {
             throw new IllegalArgumentException("Cannot remove a child claim directly");
         }
+        if (claim.isMarketplaceLocked()) {
+            throw new IllegalStateException("Cannot remove a marketplace-locked claim");
+        }
 
         final UUID owner = claim.getOwner().orElse(ADMIN_CLAIM);
         final Set<Claim> ownedClaims = userClaims.get(owner);
@@ -188,6 +191,9 @@ public class ClaimWorld {
     public void resizeClaim(@NotNull Claim claim, @NotNull Region newRegion) {
         if (claim.isChildClaim()) {
             throw new IllegalArgumentException("Cannot resize a child claim in a world context");
+        }
+        if (claim.isMarketplaceLocked()) {
+            throw new IllegalStateException("Cannot resize a marketplace-locked claim");
         }
 
         // Clear old region chunks
@@ -235,32 +241,43 @@ public class ClaimWorld {
      * @return the number of claim blocks owned by the user
      * @since 1.0
      */
-    public long getSurfaceClaimedBy(@NotNull User owner) {
-        return getClaimsByUser(owner.getUuid()).stream().mapToInt(c -> c.getRegion().getSurfaceArea()).sum();
+    public synchronized long getSurfaceClaimedBy(@NotNull User owner) {
+        return getClaimsByUser(owner.getUuid()).stream()
+                .filter(claim -> !claim.isMarketplaceLocked())
+                .mapToLong(claim -> claim.getRegion().getSurfaceArea()).sum();
     }
 
     /**
      * Remove all claims owned by a specific user
      *
      * @param owner The user to remove claims for
-     * @return if any claims were removed
+     * @return the surface area of the claims that were removed
      * @since 1.0
      */
-    public boolean removeClaimsBy(@Nullable User owner) {
+    public synchronized long removeClaimsBy(@Nullable User owner) {
         final UUID uuid = owner != null ? owner.getUuid() : ADMIN_CLAIM;
-        if (!userClaims.containsKey(uuid)) {
-            return false;
+        final Set<Claim> ownedClaims = userClaims.get(uuid);
+        if (ownedClaims == null) {
+            return 0;
         }
-        return userClaims.remove(uuid).stream().allMatch(claim -> claim.getRegion().getChunks().stream().allMatch(
-                (chunk) -> {
-                    final long asLong = ((long) chunk[0] << 32) | (chunk[1] & 0xffffffffL);
-                    final Set<Claim> chunkClaims = cachedClaims.get(asLong);
-                    if (chunkClaims != null) {
-                        chunkClaims.remove(claim);
-                        return true;
-                    }
-                    return false;
-                }));
+        final Set<Claim> removable = ownedClaims.stream()
+                .filter(claim -> !claim.isMarketplaceLocked())
+                .collect(Collectors.toSet());
+        if (removable.isEmpty()) {
+            return 0;
+        }
+        ownedClaims.removeAll(removable);
+        if (ownedClaims.isEmpty()) {
+            userClaims.remove(uuid);
+        }
+        removable.forEach(claim -> claim.getRegion().getChunks().forEach(chunk -> {
+            final long asLong = ((long) chunk[0] << 32) | (chunk[1] & 0xffffffffL);
+            final Set<Claim> chunkClaims = cachedClaims.get(asLong);
+            if (chunkClaims != null) {
+                chunkClaims.remove(claim);
+            }
+        }));
+        return removable.stream().mapToLong(claim -> claim.getRegion().getSurfaceArea()).sum();
     }
 
     /**
@@ -274,8 +291,9 @@ public class ClaimWorld {
         if (claims == null || claims.isEmpty()) {
             return false;
         }
-        claims.forEach(Claim::clearTrustLevels);
-        return true;
+        final List<Claim> editable = claims.stream().filter(claim -> !claim.isMarketplaceLocked()).toList();
+        editable.forEach(Claim::clearTrustLevels);
+        return !editable.isEmpty();
     }
 
     /**
@@ -283,24 +301,74 @@ public class ClaimWorld {
      *
      * @param owner    the current owner
      * @param newOwner the new owner
-     * @return the number of parent claims transferred
+     * @return the surface area of the parent claims transferred
      */
-    public int transferClaimsBy(@NotNull User owner, @NotNull User newOwner) {
+    public synchronized long transferClaimsBy(@NotNull User owner, @NotNull User newOwner) {
+        return transferClaimsBy(owner, newOwner, Long.MAX_VALUE);
+    }
+
+    /**
+     * Transfer claims owned by a user without exceeding a surface-area budget.
+     *
+     * @param owner          the current owner
+     * @param newOwner       the new owner
+     * @param maximumSurface the maximum surface area that may be transferred
+     * @return the surface area of the parent claims transferred
+     */
+    public synchronized long transferClaimsBy(@NotNull User owner, @NotNull User newOwner, long maximumSurface) {
         if (owner.equals(newOwner)) {
             return 0;
         }
 
-        final Set<Claim> claims = userClaims.remove(owner.getUuid());
+        final Set<Claim> claims = userClaims.get(owner.getUuid());
         if (claims == null || claims.isEmpty()) {
             return 0;
         }
 
-        claims.forEach(claim -> claim.setOwner(newOwner.getUuid()));
+        final Set<Claim> transferable = claims.stream()
+                .filter(claim -> !claim.isMarketplaceLocked())
+                .collect(Collectors.toSet());
+        if (transferable.isEmpty()) {
+            return 0;
+        }
+        final long surfaceArea = transferable.stream()
+                .mapToLong(claim -> claim.getRegion().getSurfaceArea()).sum();
+        if (surfaceArea > maximumSurface) {
+            return 0;
+        }
+        claims.removeAll(transferable);
+        if (claims.isEmpty()) {
+            userClaims.remove(owner.getUuid());
+        }
+        transferable.forEach(claim -> claim.setOwner(newOwner.getUuid()));
         cacheUser(newOwner);
         userClaims.computeIfAbsent(newOwner.getUuid(),
                 k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_USER_CACHE_CAPACITY,
-                        LOW_LATENCY_LOAD_FACTOR).keySet()).addAll(claims);
-        return claims.size();
+                        LOW_LATENCY_LOAD_FACTOR).keySet()).addAll(transferable);
+        return surfaceArea;
+    }
+
+    /**
+     * Transfer one parent claim while preserving a marketplace lock.
+     */
+    void transferMarketplaceClaim(@NotNull Claim claim, @NotNull User newOwner, @NotNull UUID expectedLockId) {
+        if (claim.isChildClaim() || !contains(claim)) {
+            throw new IllegalArgumentException("Marketplace transfer requires a cached parent claim");
+        }
+        final UUID oldOwner = claim.getOwner()
+                .orElseThrow(() -> new IllegalArgumentException("Admin claims cannot be transferred"));
+        final Set<Claim> oldClaims = userClaims.get(oldOwner);
+        if (oldClaims != null) {
+            oldClaims.remove(claim);
+            if (oldClaims.isEmpty()) {
+                userClaims.remove(oldOwner);
+            }
+        }
+        claim.setMarketplaceOwner(newOwner.getUuid(), expectedLockId);
+        cacheUser(newOwner);
+        userClaims.computeIfAbsent(newOwner.getUuid(),
+                k -> new ConcurrentObject2ObjectMap<Claim, Boolean>(INITIAL_SINGLE_USER_CACHE_CAPACITY,
+                        LOW_LATENCY_LOAD_FACTOR).keySet()).add(claim);
     }
 
     /**
@@ -310,7 +378,7 @@ public class ClaimWorld {
      * @since 1.0
      */
     public boolean removeAdminClaims() {
-        return removeClaimsBy(null);
+        return removeClaimsBy(null) > 0;
     }
 
     /**

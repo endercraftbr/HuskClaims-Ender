@@ -73,7 +73,7 @@ class ClaimMutationTests {
 
         assertEquals(1, world.getClaimsByUser(oldOwner.getUuid()).size());
 
-        assertEquals(1, world.transferClaimsBy(oldOwner, newOwner));
+        assertEquals(parent.getRegion().getSurfaceArea(), world.transferClaimsBy(oldOwner, newOwner));
 
         assertTrue(world.getClaimsByUser(oldOwner.getUuid()).isEmpty());
         assertEquals(1, world.getClaimsByUser(newOwner.getUuid()).size());

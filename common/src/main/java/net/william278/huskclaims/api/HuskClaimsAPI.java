@@ -27,7 +27,9 @@ import net.william278.cloplib.operation.OperationType;
 import net.william278.cloplib.operation.OperationTypeRegistry;
 import net.william278.huskclaims.HuskClaims;
 import net.william278.huskclaims.claim.Claim;
+import net.william278.huskclaims.claim.ClaimLock;
 import net.william278.huskclaims.claim.ClaimWorld;
+import net.william278.huskclaims.claim.MarketplaceTransferResult;
 import net.william278.huskclaims.claim.Region;
 import net.william278.huskclaims.claim.ServerWorldClaim;
 import net.william278.huskclaims.event.ClaimBlocksChangeEvent;
@@ -1233,6 +1235,97 @@ public class HuskClaimsAPI {
     @NotNull
     public BlockPosition getBlockPosition(int x, int z) {
         return Region.Point.at(x, z);
+    }
+
+    /**
+     * Persist the standard marketplace lock, allowing only player-versus-player damage.
+     */
+    @NotNull
+    public CompletableFuture<Boolean> setMarketplaceClaimLock(@NotNull Position position, @NotNull UUID lockId) {
+        return setClaimLock(position, new ClaimLock(lockId, Set.of(OperationType.PLAYER_DAMAGE_PLAYER)));
+    }
+
+    /**
+     * Persist a marketplace lock on the parent claim at a position.
+     */
+    @NotNull
+    public CompletableFuture<Boolean> setClaimLock(@NotNull Position position, @NotNull ClaimLock lock) {
+        final CompletableFuture<Boolean> result = new CompletableFuture<>();
+        plugin.runSync(() -> getClaimWorldAt(position).ifPresentOrElse(world -> {
+            synchronized (world) {
+                world.getParentClaimAt(position).ifPresentOrElse(claim -> {
+                    try {
+                        claim.setMarketplaceLock(lock);
+                        plugin.runQueued(() -> {
+                            if (plugin.getDatabase().updateClaimWorldResult(world)) {
+                                result.complete(true);
+                                return;
+                            }
+                            plugin.runSync(() -> {
+                                synchronized (world) {
+                                    claim.clearMarketplaceLock(lock.id());
+                                }
+                                result.complete(false);
+                            });
+                        });
+                    } catch (IllegalStateException exception) {
+                        result.complete(false);
+                    }
+                }, () -> result.complete(false));
+            }
+        }, () -> result.complete(false)));
+        return result;
+    }
+
+    /**
+     * Clear a marketplace lock only when its identifier matches.
+     */
+    @NotNull
+    public CompletableFuture<Boolean> clearClaimLock(@NotNull Position position, @NotNull UUID expectedLockId) {
+        final CompletableFuture<Boolean> result = new CompletableFuture<>();
+        plugin.runSync(() -> getClaimWorldAt(position).ifPresentOrElse(world -> {
+            synchronized (world) {
+                world.getParentClaimAt(position).ifPresentOrElse(claim -> {
+                    final ClaimLock lock = claim.getMarketplaceLock().orElse(null);
+                    if (lock == null) {
+                        result.complete(true);
+                        return;
+                    }
+                    if (!lock.id().equals(expectedLockId) || !claim.clearMarketplaceLock(expectedLockId)) {
+                        result.complete(false);
+                        return;
+                    }
+                    plugin.runQueued(() -> {
+                        if (plugin.getDatabase().updateClaimWorldResult(world)) {
+                            result.complete(true);
+                            return;
+                        }
+                        plugin.runSync(() -> {
+                            synchronized (world) {
+                                claim.setMarketplaceLock(lock);
+                            }
+                            result.complete(false);
+                        });
+                    });
+                }, () -> result.complete(false));
+            }
+        }, () -> result.complete(false)));
+        return result;
+    }
+
+    /**
+     * Transfer a parent claim to an online buyer under an expected marketplace lock.
+     */
+    @NotNull
+    public CompletableFuture<MarketplaceTransferResult> transferMarketplaceClaim(
+            @NotNull OnlineUser buyer, @NotNull Position position,
+            @NotNull UUID expectedOwner, @NotNull UUID expectedLockId) {
+        return getClaimWorldAt(position)
+                .flatMap(world -> world.getParentClaimAt(position)
+                        .map(claim -> plugin.transferMarketplaceClaim(
+                                buyer, claim, world, expectedOwner, expectedLockId)))
+                .orElseGet(() -> CompletableFuture.completedFuture(
+                        MarketplaceTransferResult.CLAIM_NOT_FOUND));
     }
 
     /**

@@ -20,6 +20,7 @@
 package net.william278.huskclaims.network;
 
 import net.william278.huskclaims.HuskClaims;
+import net.william278.huskclaims.claim.Claim;
 import net.william278.huskclaims.user.OnlineUser;
 import net.william278.huskclaims.user.User;
 import org.jetbrains.annotations.NotNull;
@@ -55,6 +56,9 @@ public interface MessageHandler {
                     getPlugin().getCachedSavedUser(uuid).ifPresent((saved) -> getPlugin().getClaimWorlds()
                             .forEach((key, value) -> value.removeClaimsBy(saved.getUser())));
                     getPlugin().removeAllMappedClaims(uuid);
+                    getPlugin().getClaimWorlds().values().forEach(world -> world.getClaimsByUser(uuid).stream()
+                            .filter(Claim::isMarketplaceLocked)
+                            .forEach(claim -> getPlugin().addMappedClaim(claim, world)));
                     getPlugin().invalidateSavedUserCache(uuid);
                 },
                 // Delete all admin claims
@@ -86,6 +90,9 @@ public interface MessageHandler {
                             value.getClaimsByUser(newOwner.getUuid())
                                     .forEach(claim -> getPlugin().addMappedClaim(claim, value));
                         }
+                        value.getClaimsByUser(oldOwner.getUuid()).stream()
+                                .filter(Claim::isMarketplaceLocked)
+                                .forEach(claim -> getPlugin().addMappedClaim(claim, value));
                     });
                     getPlugin().invalidateClaimListCache(oldOwner.getUuid());
                     getPlugin().invalidateClaimListCache(newOwner.getUuid());

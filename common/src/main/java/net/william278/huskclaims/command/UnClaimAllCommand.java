@@ -22,7 +22,6 @@ package net.william278.huskclaims.command;
 import net.william278.huskclaims.HuskClaims;
 import net.william278.huskclaims.claim.ClaimingMode;
 import net.william278.huskclaims.claim.ServerWorldClaim;
-import net.william278.huskclaims.user.ClaimBlocksManager;
 import net.william278.huskclaims.user.CommandUser;
 import net.william278.huskclaims.user.OnlineUser;
 import net.william278.huskclaims.user.Preferences;
@@ -128,7 +127,9 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
     private void userDeleteAllUserClaims(@NotNull OnlineUser executor, @NotNull User user, boolean confirm,
                                          @NotNull String confirmationCommandPath) {
         // Check the user has claims
-        final List<ServerWorldClaim> claims = getUserClaims(user);
+        final List<ServerWorldClaim> claims = getUserClaims(user).stream()
+                .filter(claim -> !claim.claim().isMarketplaceLocked())
+                .toList();
         if (claims.isEmpty()) {
             plugin.getLocales().getLocale("error_no_claims_made", user.getName())
                     .ifPresent(executor::sendMessage);
@@ -147,8 +148,6 @@ public class UnClaimAllCommand extends OnlineUserCommand implements UserListTabC
         getPlugin().fireDeleteAllClaimsEvent(executor, user, claims, (event) -> {
             long reclaimedBlocks = claims.stream().mapToLong(ServerWorldClaim::getSurfaceArea).sum();
             plugin.deleteAllClaims(executor, user);
-            plugin.editClaimBlocks(user, ClaimBlocksManager.ClaimBlockSource.CLAIM_DELETED, (blocks) -> blocks + reclaimedBlocks);
-            plugin.editSpentClaimBlocks(user, ClaimBlocksManager.ClaimBlockSource.CLAIM_DELETED, (blocks) -> 0L);
             plugin.getLocales().getLocale("delete_all_claims", user.getName(), Integer.toString(claims.size()),
                     Long.toString(reclaimedBlocks)).ifPresent(executor::sendMessage);
             plugin.getHighlighter(executor).stopHighlighting(executor);

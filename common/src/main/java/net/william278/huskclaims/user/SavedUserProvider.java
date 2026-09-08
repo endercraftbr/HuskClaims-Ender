@@ -60,14 +60,19 @@ public interface SavedUserProvider extends ClaimBlocksManager {
         getUserCache().put(uuid, user);
         getPlugin().runQueued(() -> {
             getPlugin().getDatabase().updateUser(user);
-            getPlugin().getBroker().ifPresent(broker -> getPlugin().getOnlineUsers().stream().findAny().ifPresent(
-                    sender -> Message.builder()
-                            .type(Message.MessageType.INVALIDATE_USER_CACHE)
-                            .payload(Payload.uuid(uuid))
-                            .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
-                            .send(broker, sender))
-            );
+            publishSavedUserInvalidation(uuid);
         });
+    }
+
+    @Override
+    default void publishSavedUserInvalidation(@NotNull UUID uuid) {
+        getPlugin().getBroker().ifPresent(broker -> getPlugin().getOnlineUsers().stream().findAny().ifPresent(
+                sender -> Message.builder()
+                        .type(Message.MessageType.INVALIDATE_USER_CACHE)
+                        .payload(Payload.uuid(uuid))
+                        .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
+                        .send(broker, sender))
+        );
     }
 
     @Blocking

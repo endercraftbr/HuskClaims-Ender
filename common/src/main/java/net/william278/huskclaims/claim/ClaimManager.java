@@ -236,21 +236,37 @@ public interface ClaimManager extends ClaimHandler, ClaimEditor, ClaimPruner {
      * @since 1.0
      */
     default void deleteAllClaims(@NotNull OnlineUser executor, @NotNull User user) {
-        getPlugin().runQueued(() -> getPlugin().getDatabase().getAllClaimWorlds().entrySet().stream()
-                .filter((world) -> world.getValue().removeClaimsBy(user))
-                .forEach((world) -> {
+        getPlugin().runQueued(() -> {
+            final long reclaimedBlocks = getPlugin().getDatabase().getAllClaimWorlds().entrySet().stream()
+                .map((world) -> Map.entry(world.getKey(), getPlugin().getClaimWorld(world.getKey().world())
+                        .orElse(world.getValue())))
+                .mapToLong((world) -> {
+                    final long removedBlocks = world.getValue().removeClaimsBy(user);
+                    if (removedBlocks <= 0) {
+                        return 0;
+                    }
                     if (getPlugin().getClaimWorld(world.getKey().world()).isPresent()) {
                         getPlugin().getClaimWorlds().put(world.getKey().world().getName(), world.getValue());
                     }
                     getDatabase().updateClaimWorld(world.getValue());
-                }));
-        getPlugin().getBroker().ifPresent(broker -> Message.builder()
-                .type(Message.MessageType.DELETE_ALL_CLAIMS)
-                .payload(Payload.uuid(user.getUuid()))
-                .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
-                .send(broker, executor));
-        getPlugin().removeAllMappedClaims(user.getUuid());
-        getPlugin().invalidateClaimListCache(user.getUuid());
+                    return removedBlocks;
+                }).sum();
+            if (reclaimedBlocks > 0) {
+                getPlugin().editClaimBlocks(user, ClaimBlocksManager.ClaimBlockSource.CLAIM_DELETED,
+                        blocks -> blocks + reclaimedBlocks);
+                getPlugin().editSpentClaimBlocks(user, ClaimBlocksManager.ClaimBlockSource.CLAIM_DELETED,
+                        blocks -> blocks - reclaimedBlocks);
+            }
+            getPlugin().removeAllMappedClaims(user.getUuid());
+            getPlugin().getClaimWorlds().values().forEach(world -> world.getClaimsByUser(user.getUuid())
+                    .forEach(claim -> getPlugin().addMappedClaim(claim, world)));
+            getPlugin().getBroker().ifPresent(broker -> Message.builder()
+                    .type(Message.MessageType.DELETE_ALL_CLAIMS)
+                    .payload(Payload.uuid(user.getUuid()))
+                    .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
+                    .send(broker, executor));
+            getPlugin().invalidateClaimListCache(user.getUuid());
+        });
     }
 
     /**
@@ -304,45 +320,56 @@ public interface ClaimManager extends ClaimHandler, ClaimEditor, ClaimPruner {
     /**
      * Transfer all claims owned by one user to another user.
      *
-     * @param executor          The user who is transferring claims
-     * @param owner             The current claim owner
-     * @param newOwner          The new claim owner
-     * @param transferredBlocks The total surface area being transferred
+     * @param executor The user who is transferring claims
+     * @param owner    The current claim owner
+     * @param newOwner The new claim owner
      */
-    default void transferAllClaims(@NotNull OnlineUser executor, @NotNull User owner, @NotNull User newOwner,
-                                   long transferredBlocks) {
-        getPlugin().editClaimBlocks(
-                owner, ClaimBlocksManager.ClaimBlockSource.CLAIM_TRANSFER_AWAY,
-                blocks -> blocks + transferredBlocks
-        );
-        getPlugin().editSpentClaimBlocks(
-                owner, ClaimBlocksManager.ClaimBlockSource.CLAIM_TRANSFER_AWAY,
-                blocks -> blocks - transferredBlocks
-        );
-        getPlugin().editSpentClaimBlocks(
-                newOwner, ClaimBlocksManager.ClaimBlockSource.CLAIM_CREATED,
-                blocks -> blocks + transferredBlocks
-        );
+    default void transferAllClaims(@NotNull OnlineUser executor, @NotNull User owner, @NotNull User newOwner) {
+        getPlugin().runQueued(() -> {
+            long remainingBlocks = getPlugin().getClaimBlocks(newOwner.getUuid());
+            long transferredBlocks = 0;
+            for (final var entry : getPlugin().getDatabase().getAllClaimWorlds().entrySet()) {
+                final ClaimWorld world = getPlugin().getClaimWorld(entry.getKey().world()).orElse(entry.getValue());
+                final long transferred = world.transferClaimsBy(owner, newOwner, remainingBlocks);
+                if (transferred <= 0) {
+                    continue;
+                }
+                transferredBlocks += transferred;
+                remainingBlocks -= transferred;
+                if (getPlugin().getClaimWorld(entry.getKey().world()).isPresent()) {
+                    getPlugin().getClaimWorlds().put(entry.getKey().world().getName(), world);
+                }
+                getDatabase().updateClaimWorld(world);
+            }
+            if (transferredBlocks <= 0) {
+                return;
+            }
 
-        getPlugin().removeAllMappedClaims(owner.getUuid());
-        getPlugin().runQueued(() -> getPlugin().getDatabase().getAllClaimWorlds().entrySet().stream()
-                .filter(world -> world.getValue().transferClaimsBy(owner, newOwner) > 0)
-                .forEach(world -> {
-                    final Optional<ClaimWorld> loaded = getPlugin().getClaimWorld(world.getKey().world());
-                    if (loaded.isPresent()) {
-                        getPlugin().getClaimWorlds().put(world.getKey().world().getName(), world.getValue());
-                        world.getValue().getClaimsByUser(newOwner.getUuid())
-                                .forEach(claim -> getPlugin().addMappedClaim(claim, world.getValue()));
-                    }
-                    getDatabase().updateClaimWorld(world.getValue());
-                }));
-        getPlugin().getBroker().ifPresent(broker -> Message.builder()
-                .type(Message.MessageType.TRANSFER_ALL_CLAIMS)
-                .payload(Payload.userList(List.of(owner, newOwner)))
-                .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
-                .send(broker, executor));
-        getPlugin().invalidateClaimListCache(owner.getUuid());
-        getPlugin().invalidateClaimListCache(newOwner.getUuid());
+            final long exactTransferredBlocks = transferredBlocks;
+            getPlugin().editClaimBlocks(owner, ClaimBlocksManager.ClaimBlockSource.CLAIM_TRANSFER_AWAY,
+                    blocks -> blocks + exactTransferredBlocks);
+            getPlugin().editSpentClaimBlocks(owner, ClaimBlocksManager.ClaimBlockSource.CLAIM_TRANSFER_AWAY,
+                    blocks -> blocks - exactTransferredBlocks);
+            getPlugin().editClaimBlocks(newOwner, ClaimBlocksManager.ClaimBlockSource.CLAIM_CREATED,
+                    blocks -> blocks - exactTransferredBlocks);
+            getPlugin().editSpentClaimBlocks(newOwner, ClaimBlocksManager.ClaimBlockSource.CLAIM_CREATED,
+                    blocks -> blocks + exactTransferredBlocks);
+
+            getPlugin().removeAllMappedClaims(owner.getUuid());
+            getPlugin().getClaimWorlds().values().forEach(world -> {
+                world.getClaimsByUser(owner.getUuid()).stream().filter(Claim::isMarketplaceLocked)
+                        .forEach(claim -> getPlugin().addMappedClaim(claim, world));
+                world.getClaimsByUser(newOwner.getUuid())
+                        .forEach(claim -> getPlugin().addMappedClaim(claim, world));
+            });
+            getPlugin().getBroker().ifPresent(broker -> Message.builder()
+                    .type(Message.MessageType.TRANSFER_ALL_CLAIMS)
+                    .payload(Payload.userList(List.of(owner, newOwner)))
+                    .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
+                    .send(broker, executor));
+            getPlugin().invalidateClaimListCache(owner.getUuid());
+            getPlugin().invalidateClaimListCache(newOwner.getUuid());
+        });
     }
 
     /**
@@ -371,6 +398,9 @@ public interface ClaimManager extends ClaimHandler, ClaimEditor, ClaimPruner {
     }
 
     default void deleteChildClaim(@NotNull ClaimWorld world, @NotNull Claim parent, @NotNull Claim child) {
+        if (parent.isMarketplaceLocked()) {
+            throw new IllegalStateException("Cannot delete a child of a marketplace-locked claim");
+        }
         if (!parent.getChildren().remove(child)) {
             throw new IllegalArgumentException("Parent does not contain child");
         }

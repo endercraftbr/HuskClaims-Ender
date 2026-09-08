@@ -44,6 +44,11 @@ public interface ClaimHandler extends Handler {
 
     @Override
     default boolean cancelOperation(@NotNull Operation operation) {
+        final Optional<Claim> claim = getClaimAt((Position) operation.getOperationPosition());
+        final Optional<ClaimLock> marketplaceLock = claim.flatMap(Claim::getMarketplaceLock);
+        if (marketplaceLock.isPresent()) {
+            return !marketplaceLock.get().allows(operation.getType());
+        }
         if (isOperationIgnored(operation)) {
             return false;
         }
@@ -78,9 +83,10 @@ public interface ClaimHandler extends Handler {
             final Claim fc = fromClaim.get();
             final Claim tc = toClaim.get();
             if (getPlugin().fireIsCancelledExitClaimEvent(online, fc, world, fromPos, toPos)
-                    || world.isBannedFromClaim(online, tc, getPlugin()) // Check if the user is banned before firing enter event
+                    || (!tc.isMarketplaceLocked()
+                    && (world.isBannedFromClaim(online, tc, getPlugin())
                     || world.cannotNavigatePrivateClaim(online, tc, getPlugin())
-                    || getPlugin().fireIsCancelledEnterClaimEvent(online, tc, world, fromPos, toPos)) {
+                    || getPlugin().fireIsCancelledEnterClaimEvent(online, tc, world, fromPos, toPos)))) {
                 return true;
             }
 
@@ -94,9 +100,9 @@ public interface ClaimHandler extends Handler {
         } else if (toClaim.isPresent()) {
             // Handle wilderness -> claim movement
             final Claim tc = toClaim.get();
-            if (world.isBannedFromClaim(online, tc, getPlugin())
+            if (!tc.isMarketplaceLocked() && (world.isBannedFromClaim(online, tc, getPlugin())
                     || world.cannotNavigatePrivateClaim(online, tc, getPlugin())
-                    || getPlugin().fireIsCancelledEnterClaimEvent(online, tc, world, fromPos, toPos)) {
+                    || getPlugin().fireIsCancelledEnterClaimEvent(online, tc, world, fromPos, toPos))) {
                 return true;
             }
 
@@ -134,6 +140,10 @@ public interface ClaimHandler extends Handler {
         final ClaimWorld claimWorld = optionalClaimWorld.get();
         final Optional<Claim> claim1 = claimWorld.getClaimAt((Position) position1);
         final Optional<Claim> claim2 = claimWorld.getClaimAt((Position) position2);
+        if (claim1.flatMap(Claim::getMarketplaceLock).isPresent()
+                || claim2.flatMap(Claim::getMarketplaceLock).isPresent()) {
+            return true;
+        }
         if (claim1.isPresent() && claim2.isPresent()) {
             final Claim c1 = claim1.get();
             final Claim c2 = claim2.get();

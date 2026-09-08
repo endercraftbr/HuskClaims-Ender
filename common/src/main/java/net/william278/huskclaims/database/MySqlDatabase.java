@@ -30,6 +30,7 @@ import net.william278.huskclaims.config.Settings;
 import net.william278.huskclaims.position.ServerWorld;
 import net.william278.huskclaims.position.World;
 import net.william278.huskclaims.trust.UserGroup;
+import net.william278.huskclaims.user.ClaimBlockBalance;
 import net.william278.huskclaims.user.SavedUser;
 import net.william278.huskclaims.user.User;
 import org.jetbrains.annotations.NotNull;
@@ -39,6 +40,7 @@ import java.sql.*;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 
 @SuppressWarnings("DuplicatedCode")
@@ -321,14 +323,11 @@ public class MySqlDatabase extends Database {
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
                     UPDATE `%user_data%`
-                    SET `claim_blocks` = ?, `preferences` = ?, `spent_claim_blocks` = ?, `hourly_claim_blocks_earned` = ?
+                    SET `preferences` = ?
                     WHERE `uuid` = ?"""))) {
-                statement.setLong(1, user.getClaimBlocks());
-                statement.setBytes(2, plugin.getGson().toJson(user.getPreferences())
+                statement.setBytes(1, plugin.getGson().toJson(user.getPreferences())
                         .getBytes(StandardCharsets.UTF_8));
-                statement.setLong(3, user.getSpentClaimBlocks());
-                statement.setLong(4, user.getHourlyClaimBlocksEarned());
-                statement.setString(5, user.getUser().getUuid().toString());
+                statement.setString(2, user.getUser().getUuid().toString());
                 statement.executeUpdate();
             }
         } catch (SQLException e) {
@@ -342,7 +341,7 @@ public class MySqlDatabase extends Database {
             try (PreparedStatement statement = connection.prepareStatement(format("""
                     INSERT INTO `%user_data%` (`uuid`, `username`, `last_login`, `claim_blocks`, `preferences`, `spent_claim_blocks`, `hourly_claim_blocks_earned`)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE `username` = ?, `last_login` = ?, `claim_blocks` = ?, `preferences` = ?, `spent_claim_blocks` = ?, `hourly_claim_blocks_earned` = ?;"""))) {
+                    ON DUPLICATE KEY UPDATE `username` = ?, `last_login` = ?, `preferences` = ?;"""))) {
                 final byte[] prefs = plugin.getGson().toJson(data.getPreferences()).getBytes(StandardCharsets.UTF_8);
                 statement.setString(1, data.getUser().getUuid().toString());
                 statement.setString(2, data.getUser().getName());
@@ -353,10 +352,7 @@ public class MySqlDatabase extends Database {
                 statement.setLong(7, data.getHourlyClaimBlocksEarned());
                 statement.setString(8, data.getUser().getName());
                 statement.setTimestamp(9, Timestamp.valueOf(LocalDateTime.now()));
-                statement.setLong(10, data.getClaimBlocks());
-                statement.setBytes(11, prefs);
-                statement.setLong(12, data.getSpentClaimBlocks());
-                statement.setLong(13, data.getHourlyClaimBlocksEarned());
+                statement.setBytes(10, prefs);
                 statement.executeUpdate();
             }
         } catch (SQLException e) {
@@ -563,7 +559,7 @@ public class MySqlDatabase extends Database {
     }
 
     @Override
-    public void updateClaimWorld(@NotNull ClaimWorld claimWorld) {
+    public boolean updateClaimWorldResult(@NotNull ClaimWorld claimWorld) {
         try (Connection connection = getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(format("""
                     UPDATE `%claim_data%`
@@ -571,10 +567,152 @@ public class MySqlDatabase extends Database {
                     WHERE `id` = ?"""))) {
                 statement.setBytes(1, plugin.getGson().toJson(claimWorld).getBytes(StandardCharsets.UTF_8));
                 statement.setInt(2, claimWorld.getId());
-                statement.executeUpdate();
+                return statement.executeUpdate() == 1;
             }
         } catch (SQLException e) {
             plugin.log(Level.SEVERE, "Failed to update claim world in table", e);
+            return false;
+        }
+    }
+
+    @NotNull
+    @Override
+    public Optional<ClaimBlockBalance> mutateClaimBlockBalance(
+            @NotNull UUID uuid, @NotNull UnaryOperator<ClaimBlockBalance> mutation) {
+        try (Connection connection = getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                final MarketplaceBalance stored = lockMarketplaceUsers(connection, uuid, uuid).get(uuid);
+                if (stored == null) {
+                    connection.rollback();
+                    return Optional.empty();
+                }
+                final ClaimBlockBalance updated = mutation.apply(new ClaimBlockBalance(
+                        stored.claimBlocks(), stored.spentClaimBlocks(), stored.hourlyClaimBlocksEarned()));
+                try (PreparedStatement statement = connection.prepareStatement(format("""
+                        UPDATE `%user_data%`
+                        SET `claim_blocks` = ?, `spent_claim_blocks` = ?, `hourly_claim_blocks_earned` = ?
+                        WHERE `uuid` = ?"""))) {
+                    statement.setLong(1, updated.available());
+                    statement.setLong(2, updated.spent());
+                    statement.setLong(3, updated.hourlyEarned());
+                    statement.setString(4, uuid.toString());
+                    if (statement.executeUpdate() != 1) {
+                        connection.rollback();
+                        return Optional.empty();
+                    }
+                }
+                connection.commit();
+                return Optional.of(updated);
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                plugin.log(Level.SEVERE, "Failed to mutate claim-block balance", exception);
+                return Optional.empty();
+            }
+        } catch (SQLException exception) {
+            plugin.log(Level.SEVERE, "Failed to mutate claim-block balance", exception);
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean persistMarketplaceTransfer(@NotNull ClaimWorld claimWorld,
+                                              @NotNull SavedUser previousOwner,
+                                              @NotNull SavedUser newOwner,
+                                              long surfaceArea) {
+        try (Connection connection = getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                final Map<UUID, MarketplaceBalance> balances = lockMarketplaceUsers(
+                        connection, previousOwner.getUser().getUuid(), newOwner.getUser().getUuid());
+                final MarketplaceBalance previousBalance = balances.get(previousOwner.getUser().getUuid());
+                final MarketplaceBalance newBalance = balances.get(newOwner.getUser().getUuid());
+                if (previousBalance == null || newBalance == null
+                        || previousBalance.spentClaimBlocks() < surfaceArea
+                        || newBalance.claimBlocks() < surfaceArea) {
+                    connection.rollback();
+                    return false;
+                }
+                final long previousBlocks = Math.addExact(previousBalance.claimBlocks(), surfaceArea);
+                final long previousSpent = previousBalance.spentClaimBlocks() - surfaceArea;
+                final long newBlocks = newBalance.claimBlocks() - surfaceArea;
+                final long newSpent = Math.addExact(newBalance.spentClaimBlocks(), surfaceArea);
+                if (updateMarketplaceUser(connection, previousOwner.getUser().getUuid(),
+                        previousBlocks, previousSpent) != 1
+                        || updateMarketplaceUser(connection, newOwner.getUser().getUuid(),
+                        newBlocks, newSpent) != 1
+                        || updateMarketplaceWorld(connection, claimWorld) != 1) {
+                    connection.rollback();
+                    return false;
+                }
+                connection.commit();
+                return true;
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                plugin.log(Level.SEVERE, "Failed to persist marketplace claim transfer", exception);
+                return false;
+            } finally {
+                try {
+                    connection.setAutoCommit(true);
+                } catch (SQLException exception) {
+                    plugin.log(Level.WARNING, "Failed to restore marketplace transaction connection", exception);
+                }
+            }
+        } catch (SQLException exception) {
+            plugin.log(Level.SEVERE, "Failed to persist marketplace claim transfer", exception);
+            return false;
+        }
+    }
+
+    @NotNull
+    private Map<UUID, MarketplaceBalance> lockMarketplaceUsers(@NotNull Connection connection,
+                                                               @NotNull UUID previousOwner,
+                                                               @NotNull UUID newOwner) throws SQLException {
+        final Map<UUID, MarketplaceBalance> balances = new HashMap<>();
+        try (PreparedStatement statement = connection.prepareStatement(format("""
+                SELECT `uuid`, `claim_blocks`, `spent_claim_blocks`, `hourly_claim_blocks_earned`
+                FROM `%user_data%`
+                WHERE `uuid` IN (?, ?)
+                ORDER BY `uuid`
+                FOR UPDATE"""))) {
+            statement.setString(1, previousOwner.toString());
+            statement.setString(2, newOwner.toString());
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    balances.put(UUID.fromString(result.getString("uuid")), new MarketplaceBalance(
+                            result.getLong("claim_blocks"), result.getLong("spent_claim_blocks"),
+                            result.getLong("hourly_claim_blocks_earned")));
+                }
+            }
+        }
+        return balances;
+    }
+
+    private int updateMarketplaceUser(@NotNull Connection connection, @NotNull UUID uuid,
+                                      long claimBlocks, long spentClaimBlocks) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(format("""
+                UPDATE `%user_data%`
+                SET `claim_blocks` = ?, `spent_claim_blocks` = ?
+                WHERE `uuid` = ?"""))) {
+            statement.setLong(1, claimBlocks);
+            statement.setLong(2, spentClaimBlocks);
+            statement.setString(3, uuid.toString());
+            return statement.executeUpdate();
+        }
+    }
+
+    private record MarketplaceBalance(long claimBlocks, long spentClaimBlocks, long hourlyClaimBlocksEarned) {
+    }
+
+    private int updateMarketplaceWorld(@NotNull Connection connection,
+                                       @NotNull ClaimWorld claimWorld) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(format("""
+                UPDATE `%claim_data%`
+                SET `data` = ?
+                WHERE `id` = ?"""))) {
+            statement.setBytes(1, plugin.getGson().toJson(claimWorld).getBytes(StandardCharsets.UTF_8));
+            statement.setInt(2, claimWorld.getId());
+            return statement.executeUpdate();
         }
     }
 

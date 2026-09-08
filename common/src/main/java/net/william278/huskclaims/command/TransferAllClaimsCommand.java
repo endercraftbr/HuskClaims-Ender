@@ -73,7 +73,9 @@ public class TransferAllClaimsCommand extends OnlineUserCommand implements UserL
             return;
         }
 
-        final List<ServerWorldClaim> claims = getUserClaims(source);
+        final List<ServerWorldClaim> claims = getUserClaims(source).stream()
+                .filter(claim -> !claim.claim().isMarketplaceLocked())
+                .toList();
         if (claims.isEmpty()) {
             plugin.getLocales().getLocale("error_no_claims_made", source.getName())
                     .ifPresent(executor::sendMessage);
@@ -90,7 +92,14 @@ public class TransferAllClaimsCommand extends OnlineUserCommand implements UserL
         }
 
         final long transferredBlocks = claims.stream().mapToLong(ServerWorldClaim::getSurfaceArea).sum();
-        plugin.transferAllClaims(executor, source, target, transferredBlocks);
+        final long availableBlocks = plugin.getClaimBlocks(target.getUuid());
+        if (availableBlocks < transferredBlocks) {
+            plugin.getLocales().getLocale("error_not_enough_claim_blocks",
+                            Long.toString(transferredBlocks - availableBlocks))
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
+        plugin.transferAllClaims(executor, source, target);
         plugin.getLocales().getLocale("transfer_all_claims", source.getName(), target.getName(),
                         Integer.toString(claims.size()), Long.toString(transferredBlocks))
                 .ifPresent(executor::sendMessage);

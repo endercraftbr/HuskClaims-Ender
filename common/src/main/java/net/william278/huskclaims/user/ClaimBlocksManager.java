@@ -53,6 +53,8 @@ public interface ClaimBlocksManager {
     @Blocking
     void editSavedUser(@NotNull UUID uuid, @NotNull Consumer<SavedUser> consumer);
 
+    void publishSavedUserInvalidation(@NotNull UUID uuid);
+
     private long getCachedClaimBlocks(@NotNull UUID uuid) {
         return getCachedSavedUser(uuid).map(SavedUser::getClaimBlocks)
                 .orElseThrow(() -> new IllegalArgumentException("Couldn't get cached claim blocks for: " + uuid));
@@ -105,15 +107,30 @@ public interface ClaimBlocksManager {
         // Fire the event, update the blocks, trigger callback
         getPlugin().fireClaimBlocksChangeEvent(
                 user, originalBlocks, newBlocks, source,
-                (event) -> editSavedUser(user.getUuid(), (savedUser) -> {
-                    if (source != ClaimBlockSource.HOURLY_BLOCKS) {
-                        savedUser.getPreferences().log(source, newBlocks);
-                    }
-                    savedUser.setClaimBlocks(newBlocks);
-                    if (callback != null) {
-                        callback.accept(savedUser, newBlocks);
-                    }
-                })
+                (event) -> getPlugin().runQueued(() -> getPlugin().getDatabase()
+                        .mutateClaimBlockBalance(user.getUuid(), balance -> {
+                            final long persistedTotal = Math.addExact(balance.available(), balance.spent());
+                            final long persistedNewTotal = consumer.apply(persistedTotal);
+                            final long persistedFinalTotal = Math.min(persistedNewTotal, maxClaimBlocks);
+                            final long persistedNewBlocks = Math.max(0, persistedFinalTotal - balance.spent());
+                            final long hourlyEarned = source == ClaimBlockSource.HOURLY_BLOCKS
+                                    ? Math.addExact(balance.hourlyEarned(),
+                                    Math.max(0, persistedNewBlocks - balance.available()))
+                                    : balance.hourlyEarned();
+                            return new ClaimBlockBalance(persistedNewBlocks, balance.spent(), hourlyEarned);
+                        }).ifPresent(balance -> getSavedUser(user.getUuid()).ifPresent(savedUser -> {
+                            savedUser.setClaimBlocks(balance.available());
+                            savedUser.setSpentClaimBlocks(balance.spent());
+                            savedUser.setHourlyClaimBlocksEarned(balance.hourlyEarned());
+                            if (source != ClaimBlockSource.HOURLY_BLOCKS) {
+                                savedUser.getPreferences().log(source, balance.available());
+                                getPlugin().getDatabase().updateUser(savedUser);
+                            }
+                            publishSavedUserInvalidation(user.getUuid());
+                            if (callback != null) {
+                                callback.accept(savedUser, balance.available());
+                            }
+                        })))
         );
     }
 
@@ -126,12 +143,17 @@ public interface ClaimBlocksManager {
     @Blocking
     default void editSpentClaimBlocks(@NotNull User user, @NotNull SavedUserProvider.ClaimBlockSource ignoredSource,
                                  @NotNull Function<Long, Long> consumer, @Nullable Consumer<Long> callback) {
-        getPlugin().editSavedUser(user.getUuid(), (savedUser) -> {
-            savedUser.setSpentClaimBlocks(consumer.apply(savedUser.getSpentClaimBlocks()));
+        getPlugin().runQueued(() -> getPlugin().getDatabase().mutateClaimBlockBalance(user.getUuid(), balance ->
+                new ClaimBlockBalance(balance.available(), consumer.apply(balance.spent()), balance.hourlyEarned())
+        ).ifPresent(balance -> getSavedUser(user.getUuid()).ifPresent(savedUser -> {
+            savedUser.setClaimBlocks(balance.available());
+            savedUser.setSpentClaimBlocks(balance.spent());
+            savedUser.setHourlyClaimBlocksEarned(balance.hourlyEarned());
+            publishSavedUserInvalidation(user.getUuid());
             if (callback != null) {
-                callback.accept(savedUser.getSpentClaimBlocks());
+                callback.accept(balance.spent());
             }
-        });
+        })));
     }
 
     @Blocking
@@ -162,18 +184,11 @@ public interface ClaimBlocksManager {
             return;
         }
 
-        final long originalBlocks = savedUser.getClaimBlocks();
         try {
             if (!getPlugin().getOnlineUserMap().containsKey(user.getUuid())) {
                 return;
             }
-            editClaimBlocks(user, ClaimBlockSource.HOURLY_BLOCKS, total -> total + toGrant,
-                    (saved, newBlocks) -> {
-                        final long granted = newBlocks - originalBlocks;
-                        if (granted > 0) {
-                            saved.setHourlyClaimBlocksEarned(saved.getHourlyClaimBlocksEarned() + granted);
-                        }
-                    });
+            editClaimBlocks(user, ClaimBlockSource.HOURLY_BLOCKS, total -> total + toGrant);
         } catch (IllegalArgumentException e) {
             getPlugin().log(Level.WARNING, "Failed to grant hourly claim blocks to user " +
                 user.getUuid() + " (user data unavailable): " + e.getMessage());

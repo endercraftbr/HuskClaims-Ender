@@ -24,12 +24,15 @@ import lombok.Getter;
 import net.william278.huskclaims.HuskClaims;
 import net.william278.huskclaims.config.Settings;
 import net.william278.huskclaims.highlighter.Highlightable;
+import net.william278.huskclaims.network.Message;
+import net.william278.huskclaims.network.Payload;
 import net.william278.huskclaims.position.BlockPosition;
 import net.william278.huskclaims.position.Position;
 import net.william278.huskclaims.trust.TrustLevel;
 import net.william278.huskclaims.user.ClaimBlocksManager;
 import net.william278.huskclaims.user.OnlineUser;
 import net.william278.huskclaims.user.Preferences;
+import net.william278.huskclaims.user.SavedUser;
 import net.william278.huskclaims.user.User;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -38,7 +41,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentMap;
+import java.util.logging.Level;
 
 /**
  * Interface for handling the selection and creation of claims with the claim tool
@@ -295,6 +300,116 @@ public interface ClaimEditor {
             getPlugin().getHighlighter(user).startHighlighting(user, user.getWorld(), claim);
             getPlugin().invalidateClaimListCache(newOwner.getUuid());
         });
+    }
+
+    /**
+     * Transfer a parent claim guarded by an expected marketplace lock.
+     */
+    @NotNull
+    default CompletableFuture<MarketplaceTransferResult> transferMarketplaceClaim(
+            @NotNull OnlineUser newOwner, @NotNull Claim claim, @NotNull ClaimWorld claimWorld,
+            @NotNull UUID expectedOwner, @NotNull UUID expectedLockId) {
+        final CompletableFuture<MarketplaceTransferResult> result = new CompletableFuture<>();
+        if (claim.isChildClaim() || !claimWorld.contains(claim)) {
+            return CompletableFuture.completedFuture(MarketplaceTransferResult.CLAIM_NOT_FOUND);
+        }
+        if (claim.getOwner().filter(expectedOwner::equals).isEmpty()) {
+            return CompletableFuture.completedFuture(MarketplaceTransferResult.OWNER_MISMATCH);
+        }
+        if (claim.getMarketplaceLock().filter(lock -> lock.id().equals(expectedLockId)).isEmpty()) {
+            return CompletableFuture.completedFuture(MarketplaceTransferResult.LOCK_MISMATCH);
+        }
+        final long surfaceArea = claim.getRegion().getSurfaceArea();
+        if (getPlugin().getCachedClaimBlocks(newOwner) < surfaceArea) {
+            return CompletableFuture.completedFuture(MarketplaceTransferResult.INSUFFICIENT_CLAIM_BLOCKS);
+        }
+
+        getPlugin().runSync(() -> {
+            final var event = getPlugin().getTransferClaimEvent(newOwner, claim, claimWorld, newOwner);
+            if (getPlugin().fireIsCancelled(event)) {
+                result.complete(MarketplaceTransferResult.EVENT_CANCELLED);
+                return;
+            }
+            getPlugin().runAsync(() -> {
+                try {
+                    if (claim.getOwner().filter(expectedOwner::equals).isEmpty()) {
+                        result.complete(MarketplaceTransferResult.OWNER_MISMATCH);
+                        return;
+                    }
+                    if (claim.getMarketplaceLock().filter(lock -> lock.id().equals(expectedLockId)).isEmpty()) {
+                        result.complete(MarketplaceTransferResult.LOCK_MISMATCH);
+                        return;
+                    }
+                    if (getPlugin().getCachedClaimBlocks(newOwner) < surfaceArea) {
+                        result.complete(MarketplaceTransferResult.INSUFFICIENT_CLAIM_BLOCKS);
+                        return;
+                    }
+                    final SavedUser previousOwner = getPlugin().getSavedUser(expectedOwner).orElse(null);
+                    final SavedUser buyer = getPlugin().getSavedUser(newOwner.getUuid()).orElse(null);
+                    if (previousOwner == null || buyer == null) {
+                        result.complete(MarketplaceTransferResult.PERSISTENCE_FAILED);
+                        return;
+                    }
+                    if (previousOwner.getSpentClaimBlocks() < surfaceArea
+                            || buyer.getClaimBlocks() < surfaceArea) {
+                        result.complete(MarketplaceTransferResult.ACCOUNTING_MISMATCH);
+                        return;
+                    }
+
+                    final MarketplaceAccessSnapshot access = MarketplaceAccessSnapshot.capture(claim);
+                    boolean mutated = false;
+                    try {
+                        claimWorld.transferMarketplaceClaim(claim, newOwner, expectedLockId);
+                        mutated = true;
+                        claim.clearMarketplaceAccess();
+                        if (!getPlugin().getDatabase().persistMarketplaceTransfer(
+                                claimWorld, previousOwner, buyer, surfaceArea)) {
+                            rollbackMarketplaceTransfer(claimWorld, claim, previousOwner,
+                                    expectedLockId, access);
+                            result.complete(MarketplaceTransferResult.PERSISTENCE_FAILED);
+                            return;
+                        }
+                    } catch (RuntimeException exception) {
+                        if (mutated) {
+                            rollbackMarketplaceTransfer(claimWorld, claim, previousOwner,
+                                    expectedLockId, access);
+                        }
+                        throw exception;
+                    }
+
+                    try {
+                        getPlugin().removeMappedClaim(claim, claimWorld);
+                        getPlugin().addMappedClaim(claim, claimWorld);
+                        getPlugin().invalidateClaimListCache(expectedOwner);
+                        getPlugin().invalidateClaimListCache(newOwner.getUuid());
+                        getPlugin().invalidateSavedUserCache(expectedOwner);
+                        getPlugin().invalidateSavedUserCache(newOwner.getUuid());
+                        getPlugin().getBroker().ifPresent(broker -> List.of(expectedOwner, newOwner.getUuid())
+                                .forEach(uuid -> Message.builder()
+                                        .type(Message.MessageType.INVALIDATE_USER_CACHE)
+                                        .payload(Payload.uuid(uuid))
+                                        .target(Message.TARGET_ALL, Message.TargetType.SERVER).build()
+                                        .send(broker, newOwner)));
+                    } catch (RuntimeException exception) {
+                        getPlugin().log(Level.WARNING,
+                                "Marketplace transfer persisted but cache invalidation failed", exception);
+                    }
+                    result.complete(MarketplaceTransferResult.SUCCESS);
+                } catch (RuntimeException exception) {
+                    getPlugin().log(Level.SEVERE, "Failed to transfer a marketplace claim", exception);
+                    result.complete(MarketplaceTransferResult.PERSISTENCE_FAILED);
+                }
+            });
+        });
+        return result;
+    }
+
+    private void rollbackMarketplaceTransfer(@NotNull ClaimWorld claimWorld, @NotNull Claim claim,
+                                             @NotNull SavedUser previousOwner,
+                                             @NotNull UUID expectedLockId,
+                                             @NotNull MarketplaceAccessSnapshot access) {
+        claimWorld.transferMarketplaceClaim(claim, previousOwner.getUser(), expectedLockId);
+        access.restore();
     }
 
     default void userCreateAdminClaim(@NotNull OnlineUser user, @NotNull ClaimWorld world, @NotNull Region region) {

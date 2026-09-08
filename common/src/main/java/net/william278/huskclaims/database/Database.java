@@ -27,6 +27,7 @@ import net.william278.huskclaims.claim.ClaimWorld;
 import net.william278.huskclaims.position.ServerWorld;
 import net.william278.huskclaims.position.World;
 import net.william278.huskclaims.trust.UserGroup;
+import net.william278.huskclaims.user.ClaimBlockBalance;
 import net.william278.huskclaims.user.SavedUser;
 import net.william278.huskclaims.user.User;
 import org.intellij.lang.annotations.Language;
@@ -45,6 +46,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -269,7 +271,8 @@ public abstract class Database {
     public abstract void createUser(@NotNull SavedUser user);
 
     /**
-     * Update a user in the database
+     * Update a user's non-balance data in the database.
+     * Claim-block fields are exclusively owned by {@link #mutateClaimBlockBalance(UUID, UnaryOperator)}.
      *
      * @param user The user to update
      * @since 1.0
@@ -277,7 +280,18 @@ public abstract class Database {
     public abstract void updateUser(@NotNull SavedUser user);
 
     /**
-     * Create a user, or if they exist, update them in the database
+     * Atomically read, mutate and persist a user's claim-block balance.
+     *
+     * @param uuid     the user UUID
+     * @param mutation the balance mutation
+     * @return the persisted balance, if the user exists and the mutation succeeded
+     */
+    @NotNull
+    public abstract Optional<ClaimBlockBalance> mutateClaimBlockBalance(
+            @NotNull UUID uuid, @NotNull UnaryOperator<ClaimBlockBalance> mutation);
+
+    /**
+     * Create a user, or update their non-balance data if they already exist.
      *
      * @param user The user to create or update
      * @since 1.0
@@ -356,7 +370,28 @@ public abstract class Database {
      *
      * @param claimWorld The claim world to update
      */
-    public abstract void updateClaimWorld(@NotNull ClaimWorld claimWorld);
+    public void updateClaimWorld(@NotNull ClaimWorld claimWorld) {
+        updateClaimWorldResult(claimWorld);
+    }
+
+    /**
+     * Update a claim world and report whether exactly one persisted record was matched.
+     *
+     * @param claimWorld the claim world to update
+     * @return whether persistence succeeded
+     */
+    public abstract boolean updateClaimWorldResult(@NotNull ClaimWorld claimWorld);
+
+    /**
+     * Atomically persist a marketplace claim transfer and both affected claim-block balances.
+     * Database implementations without transaction support must reject the operation.
+     */
+    public boolean persistMarketplaceTransfer(@NotNull ClaimWorld claimWorld,
+                                              @NotNull SavedUser previousOwner,
+                                              @NotNull SavedUser newOwner,
+                                              long surfaceArea) {
+        return false;
+    }
 
     /**
      * Close the database connection
@@ -446,25 +481,6 @@ public abstract class Database {
         ),
         ADD_SPENT_CLAIM_BLOCKS_COLUMN(
                 3, "add_spent_claim_blocks_column",
-                (database) -> {
-                    // Update all users to have the correct spent_claim_blocks
-                    final Map<UUID, SavedUser> users = Maps.newHashMap();
-                    for (ClaimWorld world : database.getAllClaimWorlds().values()) {
-                        world.getClaims().stream().filter(c -> c.getOwner().isPresent()).forEach(claim -> {
-                            final UUID owner = claim.getOwner().get();
-                            if (!users.containsKey(owner)) {
-                                database.getUser(owner).ifPresent(user -> users.put(owner, user));
-                            }
-                            final SavedUser user = users.getOrDefault(owner, null);
-                            if (user == null) {
-                                return;
-                            }
-                            user.setSpentClaimBlocks(user.getSpentClaimBlocks() + claim.getRegion().getSurfaceArea());
-                            users.put(owner, user);
-                        });
-                    }
-                    users.values().forEach(database::updateUser);
-                },
                 Type.MYSQL, Type.MARIADB, Type.SQLITE, Type.MONGODB
         ),
         ADD_HOURLY_CLAIM_BLOCKS_EARNED_COLUMN(
@@ -473,6 +489,11 @@ public abstract class Database {
                         database.plugin.getSettings().getClaims().getStartingClaimBlocks(),
                         database.plugin.getSettings().getClaims().getMaximumHourlyClaimBlocks()
                 ),
+                Type.MYSQL, Type.MARIADB, Type.SQLITE, Type.MONGODB
+        ),
+        RECONCILE_CLAIM_BLOCK_BALANCES(
+                5, "reconcile_claim_block_balances",
+                Migration::reconcileSpentClaimBlocks,
                 Type.MYSQL, Type.MARIADB, Type.SQLITE, Type.MONGODB
         );
 
@@ -497,6 +518,18 @@ public abstract class Database {
             if (runnable != null) {
                 runnable.accept(database);
             }
+        }
+
+        private static void reconcileSpentClaimBlocks(@NotNull Database database) {
+            final Map<UUID, Long> spentByUser = Maps.newHashMap();
+            for (ClaimWorld world : database.getAllClaimWorlds().values()) {
+                world.getClaims().stream().filter(c -> c.getOwner().isPresent()).forEach(claim -> {
+                    final UUID owner = claim.getOwner().get();
+                    spentByUser.merge(owner, (long) claim.getRegion().getSurfaceArea(), Long::sum);
+                });
+            }
+            spentByUser.forEach((uuid, spent) -> database.mutateClaimBlockBalance(uuid,
+                    balance -> new ClaimBlockBalance(balance.available(), spent, balance.hourlyEarned())));
         }
 
         private int getVersion() {

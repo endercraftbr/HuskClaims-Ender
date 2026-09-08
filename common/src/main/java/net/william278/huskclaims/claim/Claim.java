@@ -62,7 +62,6 @@ public class Claim implements Highlightable {
      */
     @Expose
     @Getter
-    @Setter
     private Region region;
 
     /**
@@ -103,6 +102,14 @@ public class Claim implements Highlightable {
     @Getter
     @SerializedName("banned_users")
     private Map<UUID, UUID> bannedUsers;
+
+    /**
+     * Optional external workflow lock. Locks are stored only on parent claims.
+     */
+    @Expose
+    @Nullable
+    @SerializedName("marketplace_lock")
+    private ClaimLock marketplaceLock;
 
     /**
      * List of child claims
@@ -147,7 +154,6 @@ public class Claim implements Highlightable {
      */
     @Expose
     @Getter
-    @Setter
     @SerializedName("private_claim")
     private boolean privateClaim;
 
@@ -221,8 +227,32 @@ public class Claim implements Highlightable {
      * @since 1.0
      */
     public void setOwner(@NotNull UUID uuid) {
+        ensureUnlocked();
+        setOwnerUnchecked(uuid);
+    }
+
+    void setMarketplaceOwner(@NotNull UUID uuid, @NotNull UUID expectedLockId) {
+        final ClaimLock lock = getMarketplaceLock()
+                .orElseThrow(() -> new IllegalStateException("Claim is not locked"));
+        if (!lock.id().equals(expectedLockId)) {
+            throw new IllegalStateException("Claim lock does not match");
+        }
+        setOwnerUnchecked(uuid);
+    }
+
+    private void setOwnerUnchecked(@NotNull UUID uuid) {
         this.owner = uuid;
-        getChildren().forEach(child -> child.setOwner(uuid));
+        getChildren().forEach(child -> child.setOwnerUnchecked(uuid));
+    }
+
+    public void setRegion(@NotNull Region region) {
+        ensureUnlocked();
+        this.region = region;
+    }
+
+    public void setPrivateClaim(boolean privateClaim) {
+        ensureUnlocked();
+        this.privateClaim = privateClaim;
     }
 
     /**
@@ -288,6 +318,7 @@ public class Claim implements Highlightable {
      * @since 1.0
      */
     public void setUserTrustLevel(@NotNull UUID uuid, @NotNull TrustLevel level) {
+        ensureUnlocked();
         if (bannedUsers.containsKey(uuid)) {
             throw new IllegalArgumentException("Cannot set trust level for banned user");
         }
@@ -302,6 +333,7 @@ public class Claim implements Highlightable {
      * @since 1.0
      */
     public void setGroupTrustLevel(@NotNull UserGroup group, @NotNull TrustLevel level) {
+        ensureUnlocked();
         trustedGroups.put(group.name(), level.getId());
     }
 
@@ -313,6 +345,7 @@ public class Claim implements Highlightable {
      * @since 1.0
      */
     public void setTagTrustLevel(@NotNull TrustTag tag, @NotNull TrustLevel level) {
+        ensureUnlocked();
         trustedTags.put(tag.getName(), level.getId());
     }
 
@@ -347,6 +380,7 @@ public class Claim implements Highlightable {
      * @since 1.0
      */
     public void removeTrustLevel(@NotNull Trustable trustable, @NotNull ClaimWorld world) {
+        ensureUnlocked();
         if (trustable instanceof User user) {
             trustedUsers.remove(user.getUuid());
             world.cacheUser(user);
@@ -363,6 +397,7 @@ public class Claim implements Highlightable {
      * Clear all trust levels in this claim and its child claims.
      */
     public void clearTrustLevels() {
+        ensureUnlocked();
         trustedUsers.clear();
         trustedGroups.clear();
         trustedTags.clear();
@@ -499,6 +534,7 @@ public class Claim implements Highlightable {
      * @since 1.3
      */
     public void banUser(@NotNull User user, @NotNull User arbiter) {
+        ensureUnlocked();
         if (user.getUuid().equals(owner)) {
             throw new IllegalArgumentException("Cannot ban the claim owner");
         }
@@ -516,7 +552,61 @@ public class Claim implements Highlightable {
      * @since 1.3
      */
     public void unBanUser(@NotNull User user) {
+        ensureUnlocked();
         bannedUsers.remove(user.getUuid());
+    }
+
+    /**
+     * Get the effective marketplace lock, inheriting it from the parent claim.
+     */
+    @NotNull
+    public Optional<ClaimLock> getMarketplaceLock() {
+        return Optional.ofNullable(marketplaceLock)
+                .or(() -> getParent().flatMap(Claim::getMarketplaceLock));
+    }
+
+    public boolean isMarketplaceLocked() {
+        return getMarketplaceLock().isPresent();
+    }
+
+    public void setMarketplaceLock(@NotNull ClaimLock lock) {
+        if (isChildClaim()) {
+            throw new IllegalStateException("Marketplace locks must be placed on parent claims");
+        }
+        if (marketplaceLock != null && !marketplaceLock.id().equals(lock.id())) {
+            throw new IllegalStateException("Claim is already locked by another workflow");
+        }
+        marketplaceLock = lock;
+    }
+
+    public boolean clearMarketplaceLock(@NotNull UUID expectedLockId) {
+        if (isChildClaim() || marketplaceLock == null || !marketplaceLock.id().equals(expectedLockId)) {
+            return false;
+        }
+        marketplaceLock = null;
+        return true;
+    }
+
+    /**
+     * Clear seller-controlled access data after a marketplace transfer.
+     */
+    void clearMarketplaceAccess() {
+        trustedUsers.clear();
+        trustedGroups.clear();
+        trustedTags.clear();
+        bannedUsers.clear();
+        privateClaim = false;
+        getChildren().forEach(Claim::clearMarketplaceAccess);
+    }
+
+    void restoreMarketplacePrivateClaim(boolean privateClaim) {
+        this.privateClaim = privateClaim;
+    }
+
+    private void ensureUnlocked() {
+        if (isMarketplaceLocked()) {
+            throw new IllegalStateException("Claim is locked by an external workflow");
+        }
     }
 
     /**
@@ -625,6 +715,7 @@ public class Claim implements Highlightable {
     @ApiStatus.Internal
     public Claim createAndAddChild(@NotNull Region subRegion, @NotNull HuskClaims plugin)
             throws IllegalArgumentException {
+        ensureUnlocked();
         if (isChildClaim()) {
             throw new IllegalArgumentException("A child claim cannot be within another child claim");
         }

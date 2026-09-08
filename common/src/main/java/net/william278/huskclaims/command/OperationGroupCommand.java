@@ -44,6 +44,11 @@ public class OperationGroupCommand extends InClaimCommand implements ToggleTabCo
     @Override
     public void execute(@NotNull OnlineUser executor, @NotNull ClaimWorld world,
                         @NotNull Claim claim, @NotNull String[] args) {
+        if (claim.isMarketplaceLocked()) {
+            plugin.getLocales().getLocale("no_operation_permission", claim.getOwnerName(world, plugin))
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
         boolean disableGroup = !parseBooleanArg(args, 0).orElse(!isOperationGroupSet(claim));
         if (disableGroup) {
             group.getAllowedOperations().forEach(claim.getDefaultFlags()::remove);

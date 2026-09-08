@@ -38,6 +38,7 @@ import net.william278.huskclaims.config.Settings;
 import net.william278.huskclaims.position.ServerWorld;
 import net.william278.huskclaims.position.World;
 import net.william278.huskclaims.trust.UserGroup;
+import net.william278.huskclaims.user.ClaimBlockBalance;
 import net.william278.huskclaims.user.SavedUser;
 import net.william278.huskclaims.user.User;
 import org.bson.Document;
@@ -48,6 +49,7 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 
 public class MongoDbDatabase extends Database {
@@ -211,6 +213,9 @@ public class MongoDbDatabase extends Database {
                         Updates.set("hourly_claim_blocks_earned", 0L)
                 );
             }
+            case RECONCILE_CLAIM_BLOCK_BALANCES -> {
+                // The database-agnostic migration runnable performs the reconciliation.
+            }
             default -> {
                 throw new UnsupportedOperationException("MongoDB migration " + migration.name()
                         + " is not implemented in performMongoMigration");
@@ -296,10 +301,7 @@ public class MongoDbDatabase extends Database {
     public void updateUser(@NotNull SavedUser user) {
         try {
             final Document update = new Document("$set", new Document()
-                    .append("claim_blocks", user.getClaimBlocks())
-                    .append("preferences", plugin.getGson().toJson(user.getPreferences()))
-                    .append("spent_claim_blocks", user.getSpentClaimBlocks())
-                    .append("hourly_claim_blocks_earned", user.getHourlyClaimBlocksEarned()));
+                    .append("preferences", plugin.getGson().toJson(user.getPreferences())));
             userCollection.updateOne(
                     Filters.eq("uuid", user.getUser().getUuid().toString()),
                     update
@@ -312,18 +314,19 @@ public class MongoDbDatabase extends Database {
     @Override
     public void createOrUpdateUser(@NotNull SavedUser data) {
         try {
-            final Document document = new Document()
-                    .append("uuid", data.getUser().getUuid().toString())
+            final Document fields = new Document()
                     .append("username", data.getUser().getName())
                     .append("last_login", Date.from(OffsetDateTime.now().toInstant()))
+                    .append("preferences", plugin.getGson().toJson(data.getPreferences()));
+            final Document initialBalance = new Document()
+                    .append("uuid", data.getUser().getUuid().toString())
                     .append("claim_blocks", data.getClaimBlocks())
-                    .append("preferences", plugin.getGson().toJson(data.getPreferences()))
                     .append("spent_claim_blocks", data.getSpentClaimBlocks())
                     .append("hourly_claim_blocks_earned", data.getHourlyClaimBlocksEarned());
-            userCollection.replaceOne(
+            userCollection.updateOne(
                     Filters.eq("uuid", data.getUser().getUuid().toString()),
-                    document,
-                    new com.mongodb.client.model.ReplaceOptions().upsert(true)
+                    Updates.combine(new Document("$set", fields), new Document("$setOnInsert", initialBalance)),
+                    new com.mongodb.client.model.UpdateOptions().upsert(true)
             );
         } catch (Exception e) {
             plugin.log(Level.SEVERE, "Failed to create or update user in collection", e);
@@ -482,17 +485,56 @@ public class MongoDbDatabase extends Database {
     }
 
     @Override
-    public void updateClaimWorld(@NotNull ClaimWorld claimWorld) {
+    public boolean updateClaimWorldResult(@NotNull ClaimWorld claimWorld) {
         try {
             final Document update = new Document("$set", new Document()
                     .append("data", plugin.getGson().toJson(claimWorld)));
-            claimCollection.updateOne(
+            return claimCollection.updateOne(
                     Filters.eq("id", claimWorld.getId()),
                     update
-            );
+            ).getMatchedCount() == 1;
         } catch (Exception e) {
             plugin.log(Level.SEVERE, "Failed to update claim world in collection", e);
+            return false;
         }
+    }
+
+    @NotNull
+    @Override
+    public Optional<ClaimBlockBalance> mutateClaimBlockBalance(
+            @NotNull UUID uuid, @NotNull UnaryOperator<ClaimBlockBalance> mutation) {
+        try {
+            for (int attempt = 0; attempt < 8; attempt++) {
+                final Document current = userCollection.find(Filters.eq("uuid", uuid.toString())).first();
+                if (current == null) {
+                    return Optional.empty();
+                }
+                final ClaimBlockBalance stored = new ClaimBlockBalance(
+                        current.getLong("claim_blocks"),
+                        current.getLong("spent_claim_blocks"),
+                        current.getLong("hourly_claim_blocks_earned"));
+                final ClaimBlockBalance updated = mutation.apply(stored);
+                if (updated.equals(stored)) {
+                    return Optional.of(updated);
+                }
+                final var result = userCollection.updateOne(Filters.and(
+                                Filters.eq("uuid", uuid.toString()),
+                                Filters.eq("claim_blocks", stored.available()),
+                                Filters.eq("spent_claim_blocks", stored.spent()),
+                                Filters.eq("hourly_claim_blocks_earned", stored.hourlyEarned())),
+                        Updates.combine(
+                                Updates.set("claim_blocks", updated.available()),
+                                Updates.set("spent_claim_blocks", updated.spent()),
+                                Updates.set("hourly_claim_blocks_earned", updated.hourlyEarned())));
+                if (result.getModifiedCount() == 1) {
+                    return Optional.of(updated);
+                }
+            }
+            plugin.log(Level.WARNING, "Failed to mutate claim-block balance after concurrent updates for " + uuid);
+        } catch (RuntimeException exception) {
+            plugin.log(Level.SEVERE, "Failed to mutate claim-block balance", exception);
+        }
+        return Optional.empty();
     }
 
     @Override

@@ -11,7 +11,7 @@ plugins {
 }
 
 group 'net.william278'
-version "$ext.plugin_version${versionMetadata()}"
+version findProperty('enderForkVersion') ?: "$ext.plugin_version${versionMetadata()}"
 description "$ext.plugin_description"
 defaultTasks 'licenseFormat', 'build'
 
@@ -65,6 +65,7 @@ subprojects {
     apply plugin: 'com.gradleup.shadow'
     apply plugin: 'net.minecraftforge.licenser'
     apply plugin: 'java'
+    apply plugin: 'maven-publish'
 
     compileJava.options.encoding = 'UTF-8'
     compileJava.options.release.set 17
