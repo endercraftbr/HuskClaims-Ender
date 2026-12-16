@@ -147,6 +147,11 @@ public class BukkitListener extends BukkitOperationListener implements BukkitPet
     }
 
     @Override
+    public <T> boolean isMonster(@Nullable T entity) {
+        return HostileEntityClassifier.isMonster(entity);
+    }
+
+    @Override
     @NotNull
     public OperationPosition getPosition(@NotNull Location location) {
         return BukkitHuskClaims.Adapter.adapt(location);

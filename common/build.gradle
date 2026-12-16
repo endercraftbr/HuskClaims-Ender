@@ -14,7 +14,10 @@ dependencies {
     api 'com.fatboyindustrial.gson-javatime-serialisers:gson-javatime-serialisers:1.1.2'
     compileOnly 'net.william278:minedown:1.8.2'
     add('minedownSources', 'net.william278:minedown:1.8.2:sources')
-    api 'net.william278:paginedown:1.1.2'
+    api('net.william278:paginedown:1.1.2') {
+        exclude group: 'net.william278', module: 'minedown'
+        exclude group: 'de.themoep', module: 'minedown-adventure'
+    }
     api 'net.william278.cloplib:cloplib-common:2.0.13'
     api 'net.william278:DesertWell:2.0.4'
     api('com.zaxxer:HikariCP:6.3.0') {
@@ -70,8 +73,29 @@ tasks.register('preparePatchedMineDown') {
             into outputDir
         }
 
+        def util = file("${outputDir}/de/themoep/minedown/adventure/Util.java")
+        util.text = util.text
+                .replace(
+                        'public enum TextControl implements TextFormat {',
+                        'public enum TextControl {'
+                )
+                .replace(
+                        'public static TextFormat getFormatFromLegacy(char code) {',
+                        'public static Object getFormatFromLegacy(char code) {'
+                )
+                .replace(
+                        'public static char getLegacyFormatChar(TextFormat format) {',
+                        'public static char getLegacyFormatChar(Object format) {'
+                )
+
         def parser = file("${outputDir}/de/themoep/minedown/adventure/MineDownParser.java")
         parser.text = parser.text
+                .replace('Map<TextFormat, Boolean>', 'Map<Object, Boolean>')
+                .replace('Map.Entry<TextFormat, Boolean>', 'Map.Entry<Object, Boolean>')
+                .replace(
+                        'TextFormat format = Util.getFormatFromLegacy',
+                        'Object format = Util.getFormatFromLegacy'
+                )
                 .replace(
                         'builder.clickEvent(ClickEvent.clickEvent(ClickEvent.Action.OPEN_URL, v));',
                         'builder.clickEvent(ClickEvent.openUrl(v));'

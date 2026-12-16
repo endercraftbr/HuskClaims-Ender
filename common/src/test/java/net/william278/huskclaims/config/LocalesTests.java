@@ -102,11 +102,33 @@ public class LocalesTests {
         assertTrue(ClickEvent.Action.NAMES.keys().contains("run_command"));
         assertNotNull(ClickEvent.Action.NAMES.value("run_command"));
         assertNotNull(Component.text("Run").clickEvent(ClickEvent.runCommand("/huskclaims")).clickEvent());
-        final Component component = new MineDown("[Run](run_command=/huskclaims)").toComponent();
+        assertHasClickAction(
+                new MineDown("[Run](run_command=/huskclaims)").toComponent(),
+                "run_command"
+        );
+        // /terreno help uses command_list_row + pagination buttons with suggest/run click events
+        assertHasClickAction(
+                new MineDown("[/terreno listar](#00fb9a italic show_text=&7Listar terrenos suggest_command=/terreno listar)").toComponent(),
+                "suggest_command"
+        );
+        assertHasClickAction(
+                new MineDown("[▶](white show_text=&7Proxima pagina run_command=/terreno help 2)").toComponent(),
+                "run_command"
+        );
+    }
 
-        assertTrue(component.children().stream().anyMatch(child -> child.clickEvent() != null
-                        && "run_command".equals(child.clickEvent().action().toString().toLowerCase())
-                        && child.clickEvent().payload() != null));
+    private static void assertHasClickAction(@NotNull Component component, @NotNull String actionName) {
+        assertTrue(hasClickAction(component, actionName),
+                "Expected click action " + actionName + " in " + component);
+    }
+
+    private static boolean hasClickAction(@NotNull Component component, @NotNull String actionName) {
+        if (component.clickEvent() != null
+                && actionName.equals(component.clickEvent().action().toString().toLowerCase())
+                && component.clickEvent().payload() != null) {
+            return true;
+        }
+        return component.children().stream().anyMatch(child -> hasClickAction(child, actionName));
     }
 
     @NotNull

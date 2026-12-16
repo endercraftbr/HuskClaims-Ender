@@ -247,8 +247,8 @@ This is a table of HuskClaims commands, how to use them, their required permissi
         </tr>
         <!-- /claimflags command -->
         <tr>
-            <td rowspan="3"><code>/claimflags</code></td>
-            <td rowspan="3"><code>/claimflags &lt;list|set&gt;</code></td>
+            <td rowspan="4"><code>/claimflags</code><br><code>/terreno admin flags</code></td>
+            <td rowspan="4"><code>/claimflags &lt;list|set|setall&gt;</code></td>
             <td>Manage the flags of the claim you are in</td>
             <td><code>huskclaims.command.claimflags</code></td>
             <td align="center">❌</td>
@@ -261,6 +261,11 @@ This is a table of HuskClaims commands, how to use them, their required permissi
         <tr>
             <td>Manage the flags of the claim world you are in</td>
             <td><code>huskclaims.command.claimflags.world</code></td>
+            <td align="center">❌</td>
+        </tr>
+        <tr>
+            <td>Set a flag on all claims on this server (requires <code>confirm</code>)</td>
+            <td><code>huskclaims.command.claimflags.setall</code></td>
             <td align="center">❌</td>
         </tr>
         <!-- /claimexplosions command -->

@@ -48,5 +48,7 @@ Use `/claimflags list` to bring up a list of enabled operation types in the clai
 
 Click on the listed flags to toggle their allow-state on or off, or use `/claimflags set [operation_type] <true/false>`.
 
+To apply a flag to every loaded claim on this server (including admin and child claims), operators can use `/terreno admin flags setall <operation_type> <true|false> confirm`. This requires `huskclaims.command.claimflags.setall` and does not change wilderness flags.
+
 ### Adjusting the flags outside of claims
 You can also can adjust the value of flags outside of claims (the "Wilderness") by using `/claimflags` while standing outside a claim. This requires the `huskclaims.command.claimflags.world` permission.

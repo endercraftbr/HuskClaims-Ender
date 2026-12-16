@@ -99,6 +99,13 @@ class CommandRoutesTests {
     }
 
     @Test
+    void setAllConfirmationCommandUsesTerrenoAdminPath() {
+        assertEquals("terreno admin flags setall redstone_actuate true confirm",
+                UnClaimAllCommand.getConfirmationCommand(
+                        "terreno admin flags", "setall", "redstone_actuate", "true"));
+    }
+
+    @Test
     void publicPathFallsBackToInternalName() {
         assertEquals("huskclaims", CommandRoutes.publicPath("huskclaims"));
     }

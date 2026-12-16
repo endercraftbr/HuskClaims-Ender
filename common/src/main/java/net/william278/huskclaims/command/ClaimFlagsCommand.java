@@ -23,6 +23,7 @@ import com.google.common.collect.Lists;
 import net.william278.cloplib.operation.OperationType;
 import net.william278.huskclaims.HuskClaims;
 import net.william278.huskclaims.claim.Claim;
+import net.william278.huskclaims.claim.ClaimFlagBulkUpdate;
 import net.william278.huskclaims.claim.ClaimWorld;
 import net.william278.huskclaims.trust.TrustLevel;
 import net.william278.huskclaims.user.CommandUser;
@@ -32,39 +33,50 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
 
 public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletable {
 
     public static final String FLAG_PERMISSION = "huskclaims.flag";
+    private static final String SETALL_CONFIRMATION_PATH = "terreno admin flags";
 
     private final int CLAIM_FLAGS_PER_PAGE = 8;
     private final TrustLevel.Privilege MANAGE_FLAGS = TrustLevel.Privilege.MANAGE_OPERATION_GROUPS;
+    private final AtomicBoolean setAllRunning = new AtomicBoolean(false);
 
     public ClaimFlagsCommand(@NotNull HuskClaims plugin) {
-        super(List.of("claimflags"), "[set|list]", plugin);
+        super(List.of("claimflags"), "[list|set|setall]", plugin);
 
         this.setOperatorCommand(true);
         this.addAdditionalPermissions(Map.of(
                 "other", true,
-                "world", true));
+                "world", true,
+                "setall", true));
     }
 
     @Override
     public void execute(@NotNull OnlineUser executor, @NotNull String[] args) {
         final String action = parseStringArg(args, 0).orElse("list");
+        if (action.equalsIgnoreCase("setall")) {
+            this.handleSetAllClaimFlags(executor, removeFirstArg(args));
+            return;
+        }
         this.handleFlagsCommand(executor, action, removeFirstArg(args));
     }
 
     @Override
     @Nullable
     public List<String> suggest(@NotNull CommandUser user, @NotNull String[] args) {
-        final boolean setting = parseStringArg(args, 0).map(a -> a.equals("set")).orElse(false);
+        final String action = parseStringArg(args, 0).orElse("");
+        final boolean setting = action.equals("set") || action.equals("setall");
         return switch (args.length) {
-            case 0, 1 -> Lists.newArrayList("set", "list");
+            case 0, 1 -> Lists.newArrayList("set", "setall", "list");
             case 2 -> setting ? plugin.getOperationListener().getRegisteredOperationTypes().stream()
                     .filter(op -> canManageFlag(user, op))
                     .map(OperationType::asMinimalString).toList() : null;
             case 3 -> setting ? List.of("true", "false") : null;
+            case 4 -> action.equals("setall") ? List.of("confirm") : null;
             default -> null;
         };
     }
@@ -92,11 +104,82 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
         }
     }
 
+    private void handleSetAllClaimFlags(@NotNull OnlineUser executor, @NotNull String[] args) {
+        if (!hasPermission(executor, "setall")) {
+            plugin.getLocales().getLocale("error_no_permission")
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
+
+        final Optional<OperationType> operationType = parseOperationTypeArg(args);
+        final Optional<Boolean> optionalValue = parseBooleanArg(args, 1);
+        if (operationType.isEmpty() || optionalValue.isEmpty()) {
+            plugin.getLocales().getLocale("error_invalid_syntax", getPublicUsage())
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
+
+        final OperationType type = operationType.get();
+        if (!canManageFlag(executor, type)) {
+            plugin.getLocales().getLocale("error_no_permission_flag", type.asMinimalString())
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
+
+        final boolean value = optionalValue.get();
+        if (!parseConfirmArg(args)) {
+            plugin.getLocales().getLocale("claim_flags_setall_confirm",
+                            type.asMinimalString(),
+                            Boolean.toString(value),
+                            UnClaimAllCommand.getConfirmationCommand(
+                                    SETALL_CONFIRMATION_PATH, "setall",
+                                    type.asMinimalString(), Boolean.toString(value)))
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
+
+        if (!setAllRunning.compareAndSet(false, true)) {
+            plugin.getLocales().getLocale("claim_flags_setall_already_running")
+                    .ifPresent(executor::sendMessage);
+            return;
+        }
+
+        try {
+            plugin.getLocales().getLocale("claim_flags_setall_started", type.asMinimalString(), Boolean.toString(value))
+                    .ifPresent(executor::sendMessage);
+
+            int updated = 0;
+            int unchanged = 0;
+            int worldsUpdated = 0;
+            for (ClaimWorld world : List.copyOf(plugin.getClaimWorlds().values())) {
+                final ClaimFlagBulkUpdate.Result result = ClaimFlagBulkUpdate.apply(world.getClaims(), type, value);
+                updated += result.updated();
+                unchanged += result.unchanged();
+                if (result.hasUpdates()) {
+                    plugin.getDatabase().updateClaimWorld(world);
+                    worldsUpdated++;
+                }
+            }
+
+            plugin.log(Level.INFO, "Bulk-updated claim flag %s=%s (%s claims changed, %s already set, %s worlds saved)"
+                    .formatted(type.asMinimalString(), value, updated, unchanged, worldsUpdated));
+            plugin.getLocales().getLocale("claim_flags_setall_complete",
+                            type.asMinimalString(),
+                            Boolean.toString(value),
+                            Integer.toString(updated),
+                            Integer.toString(unchanged),
+                            Integer.toString(worldsUpdated))
+                    .ifPresent(executor::sendMessage);
+        } finally {
+            setAllRunning.set(false);
+        }
+    }
+
     private void handleSetClaimFlag(@NotNull OnlineUser onlineUser, @Nullable Claim claim,
             @NotNull ClaimWorld world, @NotNull String[] args) {
         final Optional<OperationType> operationType = parseOperationTypeArg(args);
         if (operationType.isEmpty()) {
-            plugin.getLocales().getLocale("error_invalid_syntax", getUsage())
+            plugin.getLocales().getLocale("error_invalid_syntax", getPublicUsage())
                     .ifPresent(onlineUser::sendMessage);
             return;
         }
@@ -176,6 +259,11 @@ public class ClaimFlagsCommand extends OnlineUserCommand implements TabCompletab
             return false;
         }
         return user.hasPermission(String.join(".", FLAG_PERMISSION, type.asMinimalString()), true);
+    }
+
+    @NotNull
+    private String getPublicUsage() {
+        return "/%s %s".formatted(CommandRoutes.publicPath(getName()), getRawUsage());
     }
 
 }
