@@ -24,6 +24,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Public-facing route map for {@link TerrenoCommand}.
@@ -41,6 +42,12 @@ public final class CommandRoutes {
 
     public static final String ROOT = "terreno";
     public static final String ADMIN_PREFIX = "admin";
+
+    /**
+     * Commands which are also exposed as standalone root commands, alongside their {@code /terreno} route.
+     * Like the routes below, these assume the default trust level aliases.
+     */
+    public static final Set<String> ROOT_SHORTCUTS = Set.of("trust", "untrust");
 
     public static final Map<String, String> USER_ROUTES = Map.ofEntries(
             Map.entry("criar", "claim"),

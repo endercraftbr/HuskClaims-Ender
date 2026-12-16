@@ -57,6 +57,12 @@ class CommandRoutesTests {
     }
 
     @Test
+    void rootShortcutsAreAlsoUserRoutes() {
+        assertEquals(Set.of("trust", "untrust"), CommandRoutes.ROOT_SHORTCUTS);
+        assertTrue(CommandRoutes.USER_ROUTES.values().containsAll(CommandRoutes.ROOT_SHORTCUTS));
+    }
+
+    @Test
     void resolveUserRouteReturnsInternalName() {
         assertEquals("claim", CommandRoutes.resolveUser("criar").orElseThrow());
         assertEquals("trust", CommandRoutes.resolveUser("confiar").orElseThrow());

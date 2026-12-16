@@ -503,6 +503,9 @@ This is a table of HuskClaims commands, how to use them, their required permissi
     </tbody>
 </table>
 
+### Standalone shortcuts
+On this fork, commands are run through `/terreno`. `/trust` (with its `/buildtrust` alias) and `/untrust` also work on their own, as shortcuts for `/terreno confiar` and `/terreno desconfiar`.
+
 ### Command Aliases
 The following commands have aliases that can also be used for convenience:
 

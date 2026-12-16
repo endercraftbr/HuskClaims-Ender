@@ -94,7 +94,8 @@ public interface CommandProvider {
     @NotNull
     default List<Command> getRootCommands() {
         return getCommands().stream()
-                .filter(c -> c instanceof HuskClaimsCommand || c instanceof TerrenoCommand)
+                .filter(c -> c instanceof HuskClaimsCommand || c instanceof TerrenoCommand
+                        || CommandRoutes.ROOT_SHORTCUTS.contains(c.getName()))
                 .toList();
     }
 
